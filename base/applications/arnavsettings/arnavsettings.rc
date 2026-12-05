@@ -1,0 +1,4 @@
+// ArnavSettings RC file
+#include <windows.h>
+
+1 ICON "arnavos.ico"

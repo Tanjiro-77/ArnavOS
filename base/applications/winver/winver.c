@@ -1,0 +1,35 @@
+/*
+ * COPYRIGHT:       See COPYING in the top level directory
+ * PROJECT:         ArnavOS Version Program
+ * FILE:            base/applications/winver/winver.c
+ */
+
+#include "winver_p.h"
+
+HINSTANCE Winver_hInstance;
+
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow)
+{
+    INITCOMMONCONTROLSEX iccx;
+    WINVER_OS_INFO OSInfo;
+
+    UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(lpCmdLine);
+    UNREFERENCED_PARAMETER(nCmdShow);
+
+    Winver_hInstance = hInstance;
+
+    /* Initialize common controls */
+    iccx.dwSize = sizeof(iccx);
+    iccx.dwICC = ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES;
+    InitCommonControlsEx(&iccx);
+
+    if (!Winver_GetOSInfo(&OSInfo))
+    {
+        /* OS info is not available, display the default contents */
+        StringCchCopyW(OSInfo.szName, _countof(OSInfo.szName), L"ArnavOS");
+        StringCchCopyW(OSInfo.szCompatInfo, _countof(OSInfo.szCompatInfo), L"1.0.0-release (Build 2026) - Copyright 2026 Arnav Khari");
+    }
+
+    return ShellAboutW(NULL, OSInfo.szName, OSInfo.szCompatInfo, NULL);
+}

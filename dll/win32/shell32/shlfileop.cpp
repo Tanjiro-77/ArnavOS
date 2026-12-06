@@ -1,11 +1,12 @@
 /*
- * SHFileOperation
+ * SHFileOperation - ArnavOS Modern Confirmation Dialogs
  *
  * Copyright 2000 Juergen Schmied
  * Copyright 2002 Andriy Palamarchuk
  * Copyright 2004 Dietrich Teickner (from Odin)
  * Copyright 2004 Rolf Kalbermatter
  * Copyright 2019-2023 Katayama Hirofumi MZ <katayama.hirofumi.mz@gmail.com>
+ * Copyright 2025 ArnavOS Project
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -23,8 +24,27 @@
  */
 
 #include "precomp.h"
+#include <dwmapi.h>
+#include <wingdi.h>
 
-WINE_DEFAULT_DEBUG_CHANNEL(shell);
+WINE_DEFAULT_DEBUG_CHANNEL(shell)
+
+/* Windows 11 DWM constants for Mica/Theme dark mode support */
+typedef enum {
+    DWMSBT_INVALID = -1,
+    DWMSBT_NONE = 0,
+    DWMSBT_AUTO = 1,
+    DWMSBT_MICA = 2,
+    DWMSBT_TABBEDMICA = 3,
+    DWMSBT_ACRYLIC = 4,
+    DWMSBT_TABBEDACRYLIC = 5
+} DWM_SYSTEMBACKDROP_TYPE;
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE  32
+#endif
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE  33
+#endif
 
 #define IsAttrib(x, y)  ((INVALID_FILE_ATTRIBUTES != (x)) && ((x) & (y)))
 #define IsAttribFile(x) (!((x) & FILE_ATTRIBUTE_DIRECTORY))
@@ -125,134 +145,626 @@ static void HandleDesktopIniOp(PCWSTR Path)
     SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Dir, NULL);
 }
 
-/* Confirm dialogs with an optional "Yes To All" as used in file operations confirmations
- */
-struct confirm_msg_info
+/* ============================================================
+ * ArnavOS Modern Glass/Mica Confirmation Dialogs
+ * ============================================================ */
+
+/* Color schemes for different dialog types */
+typedef struct {
+    COLORREF bgCard;
+    COLORREF bgCardAlt;
+    COLORREF fgPrimary;
+    COLORREF fgSecondary;
+    COLORREF fgMuted;
+    COLORREF accentPrimary;
+    COLORREF accentGlow;
+    COLORREF borderSubtle;
+    COLORREF buttonBg;
+    COLORREF buttonBgHover;
+    COLORREF buttonBorder;
+    COLORREF buttonText;
+    COLORREF iconBg;
+} ARNAVOS_CONFIRM_COLORS;
+
+/* Delete/Trash - Amber/Red theme (destructive) */
+static ARNAVOS_CONFIRM_COLORS g_ConfirmColorsDelete = {
+    RGB(0x1A, 0x1F, 0x2E),   // bgCard - Dark Horizon base
+    RGB(0x23, 0x29, 0x3A),   // bgCardAlt
+    RGB(0xF1, 0xF5, 0xF9),   // fgPrimary - slate-50
+    RGB(0xC4, 0xD6, 0xE8),   // fgSecondary - slate-300
+    RGB(0x88, 0x9A, 0xB3),   // fgMuted - slate-400
+    RGB(0xEF, 0x44, 0x44),   // accentPrimary - red-500
+    RGB(0xF8, 0x71, 0x71),   // accentGlow - red-400
+    RGB(0x3D, 0x2D, 0x2D),   // borderSubtle - warm dark
+    RGB(0x2D, 0x3A, 0x50),   // buttonBg
+    RGB(0x3A, 0x4A, 0x65),   // buttonBgHover
+    RGB(0x3D, 0x4E, 0x6B),   // buttonBorder
+    RGB(0xF1, 0xF5, 0xF9),   // buttonText
+    RGB(0x3D, 0x2D, 0x2D),   // iconBg
+};
+
+/* Overwrite/Replace - Cyan theme (constructive) */
+static ARNAVOS_CONFIRM_COLORS g_ConfirmColorsOverwrite = {
+    RGB(0x1A, 0x1F, 0x2E),   // bgCard
+    RGB(0x23, 0x29, 0x3A),   // bgCardAlt
+    RGB(0xF1, 0xF5, 0xF9),   // fgPrimary
+    RGB(0xC4, 0xD6, 0xE8),   // fgSecondary
+    RGB(0x88, 0x9A, 0xB3),   // fgMuted
+    RGB(0x38, 0xBD, 0xF8),   // accentPrimary - cyan-400
+    RGB(0x06, 0xB6, 0xD4),   // accentGlow - cyan-500
+    RGB(0x2D, 0x3A, 0x50),   // borderSubtle
+    RGB(0x2D, 0x3A, 0x50),   // buttonBg
+    RGB(0x3A, 0x4A, 0x65),   // buttonBgHover
+    RGB(0x3D, 0x4E, 0x6B),   // buttonBorder
+    RGB(0xF1, 0xF5, 0xF9),   // buttonText
+    RGB(0x0F, 0x17, 0x2A),   // iconBg
+};
+
+/* Merge/Folder - Blue theme (neutral) */
+static ARNAVOS_CONFIRM_COLORS g_ConfirmColorsMerge = {
+    RGB(0x1A, 0x1F, 0x2E),   // bgCard
+    RGB(0x23, 0x29, 0x3A),   // bgCardAlt
+    RGB(0xF1, 0xF5, 0xF9),   // fgPrimary
+    RGB(0xC4, 0xD6, 0xE8),   // fgSecondary
+    RGB(0x88, 0x9A, 0xB3),   // fgMuted
+    RGB(0x60, 0xA5, 0xFA),   // accentPrimary - blue-400
+    RGB(0x3B, 0x82, 0xF6),   // accentGlow - blue-500
+    RGB(0x2D, 0x3A, 0x50),   // borderSubtle
+    RGB(0x2D, 0x3A, 0x50),   // buttonBg
+    RGB(0x3A, 0x4A, 0x65),   // buttonBgHover
+    RGB(0x3D, 0x4E, 0x6B),   // buttonBorder
+    RGB(0xF1, 0xF5, 0xF9),   // buttonText
+    RGB(0x0F, 0x17, 0x2A),   // iconBg
+};
+
+/* Light theme variants */
+static ARNAVOS_CONFIRM_COLORS g_ConfirmColorsDeleteLight = {
+    RGB(0xFF, 0xFF, 0xFF),   // bgCard
+    RGB(0xF8, 0xFA, 0xFC),   // bgCardAlt
+    RGB(0x0F, 0x17, 0x2A),   // fgPrimary - slate-950
+    RGB(0x33, 0x41, 0x55),   // fgSecondary - slate-700
+    RGB(0x64, 0x74, 0x8B),   // fgMuted - slate-500
+    RGB(0xDC, 0x26, 0x26),   // accentPrimary - red-600
+    RGB(0xEF, 0x44, 0x44),   // accentGlow - red-500
+    RGB(0xFE, 0xCD, 0xD3),   // borderSubtle - red-200
+    RGB(0xF1, 0xF5, 0xF9),   // buttonBg
+    RGB(0xE2, 0xE8, 0xF0),   // buttonBgHover
+    RGB(0xC4, 0xD6, 0xE8),   // buttonBorder
+    RGB(0x0F, 0x17, 0x2A),   // buttonText
+    RGB(0xFE, 0xF2, 0xF2),   // iconBg
+};
+
+static ARNAVOS_CONFIRM_COLORS g_ConfirmColorsOverwriteLight = {
+    RGB(0xFF, 0xFF, 0xFF),   // bgCard
+    RGB(0xF8, 0xFA, 0xFC),   // bgCardAlt
+    RGB(0x0F, 0x17, 0x2A),   // fgPrimary
+    RGB(0x33, 0x41, 0x55),   // fgSecondary
+    RGB(0x64, 0x74, 0x8B),   // fgMuted
+    RGB(0x08, 0x91, 0xB2),   // accentPrimary - cyan-600
+    RGB(0x06, 0xB6, 0xD4),   // accentGlow - cyan-500
+    RGB(0xCF, 0xFA, 0xFE),   // borderSubtle - cyan-200
+    RGB(0xF1, 0xF5, 0xF9),   // buttonBg
+    RGB(0xE2, 0xE8, 0xF0),   // buttonBgHover
+    RGB(0xC4, 0xD6, 0xE8),   // buttonBorder
+    RGB(0x0F, 0x17, 0x2A),   // buttonText
+    RGB(0xEC, 0xFE, 0xFF),   // iconBg
+};
+
+static ARNAVOS_CONFIRM_COLORS g_ConfirmColorsMergeLight = {
+    RGB(0xFF, 0xFF, 0xFF),   // bgCard
+    RGB(0xF8, 0xFA, 0xFC),   // bgCardAlt
+    RGB(0x0F, 0x17, 0x2A),   // fgPrimary
+    RGB(0x33, 0x41, 0x55),   // fgSecondary
+    RGB(0x64, 0x74, 0x8B),   // fgMuted
+    RGB(0x25, 0x63, 0xEB),   // accentPrimary - blue-600
+    RGB(0x3B, 0x82, 0xF6),   // accentGlow - blue-500
+    RGB(0xDB, 0xEA, 0xFE),       // borderSubtle - blue-200
+    RGB(0xF1, 0xF5, 0xF9),   // buttonBg
+    RGB(0xE2, 0xE8, 0xF0),   // buttonBgHover
+    RGB(0xC4, 0xD6, 0xE8),   // buttonBorder
+    RGB(0x0F, 0x17, 0x2A),   // buttonText
+    RGB(0xEF, 0xF0, 0xFF),   // iconBg
+};
+
+static BOOL IsDarkTheme()
 {
+    HKEY hKey;
+    DWORD dwType = REG_DWORD, dwValue = 1, dwSize = sizeof(DWORD);
+    BOOL dark = TRUE;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\ArnavOS\\Shell", 0, KEY_READ, &hKey) == ERROR_SUCCESS)
+    {
+        RegQueryValueExW(hKey, L"ThemeDark", NULL, &dwType, (LPBYTE)&dwValue, &dwSize);
+        RegCloseKey(hKey);
+        dark = (dwValue != 0);
+    }
+    return dark;
+}
+
+static const ARNAVOS_CONFIRM_COLORS* GetConfirmColors(int nKindOfDialog)
+{
+    BOOL dark = IsDarkTheme();
+    BOOL isDelete = (nKindOfDialog == ASK_DELETE_FILE || nKindOfDialog == ASK_DELETE_FOLDER ||
+                     nKindOfDialog == ASK_DELETE_MULTIPLE_ITEM || nKindOfDialog == ASK_TRASH_FILE ||
+                     nKindOfDialog == ASK_TRASH_FOLDER || nKindOfDialog == ASK_TRASH_MULTIPLE_ITEM ||
+                     nKindOfDialog == ASK_CANT_TRASH_ITEM || nKindOfDialog == ASK_DELETE_SELECTED);
+    BOOL isOverwrite = (nKindOfDialog == ASK_OVERWRITE_FILE || nKindOfDialog == ASK_OVERWRITE_FOLDER);
+
+    if (dark) {
+        if (isDelete) return &g_ConfirmColorsDelete;
+        if (isOverwrite) return &g_ConfirmColorsOverwrite;
+        return &g_ConfirmColorsMerge;
+    } else {
+        if (isDelete) return &g_ConfirmColorsDeleteLight;
+        if (isOverwrite) return &g_ConfirmColorsOverwriteLight;
+        return &g_ConfirmColorsMergeLight;
+    }
+}
+
+#define CARD_CORNER_RADIUS 16
+#define CONFIRM_DLG_WIDTH 480
+#define CONFIRM_DLG_HEIGHT_MIN 240
+#define CONFIRM_DLG_HEIGHT_MAX 400
+#define WM_DLG_REDRAW (WM_APP + 1)
+
+/* Info passed to SHELL_ConfirmMsgBox dialog */
+typedef struct {
     LPWSTR lpszText;
     LPWSTR lpszCaption;
     HICON hIcon;
     BOOL bYesToAll;
-};
+    int nKindOfDialog;
+} CONFIRM_MSG_INFO;
 
-/* as some buttons may be hidden and the dialog height may change we may need
- * to move the controls */
-static void confirm_msg_move_button(HWND hDlg, INT iId, INT *xPos, INT yOffset, BOOL bShow)
+typedef struct {
+    LPWSTR lpszText;
+    LPWSTR lpszCaption;
+    HICON hIcon;
+    BOOL bYesToAll;
+    int nKindOfDialog;
+    HFONT hFontTitle;
+    HFONT hFontBody;
+    HFONT hFontButton;
+    HFONT hFontIcon;
+    HBRUSH hBrushCard;
+    HPEN hPenBorder;
+    HRGN hRegion;
+    BOOL isDark;
+} CONFIRM_DLG_CONTEXT;
+
+static HRGN CreateRoundedRectRgnEx(int width, int height, int radius)
 {
-    HWND hButton = GetDlgItem(hDlg, iId);
-    RECT r;
+    return CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+}
 
-    if (bShow)
+static void EnableMicaBackdrop(HWND hwnd, BOOL isDark)
+{
+    DWM_SYSTEMBACKDROP_TYPE backdropType = DWMSBT_MICA;
+    DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdropType, sizeof(backdropType));
+
+    if (isDark)
     {
-        POINT pt;
-        int width;
-
-        GetWindowRect(hButton, &r);
-        width = r.right - r.left;
-        pt.x = r.left;
-        pt.y = r.top;
-        ScreenToClient(hDlg, &pt);
-        MoveWindow(hButton, *xPos - width, pt.y - yOffset, width, r.bottom - r.top, FALSE);
-        *xPos -= width + 5;
+        BOOL darkMode = TRUE;
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
     }
-    else
-        ShowWindow(hButton, SW_HIDE);
 }
 
-/* Note: we paint the text manually and don't use the static control to make
- * sure the text has the same height as the one computed in WM_INITDIALOG
- */
-static INT_PTR ConfirmMsgBox_Paint(HWND hDlg)
+static void CreateConfirmFonts(CONFIRM_DLG_CONTEXT *ctx, HWND hwnd)
 {
-    PAINTSTRUCT ps;
-    HFONT hOldFont;
-    RECT r;
-    HDC hdc;
+    NONCLIENTMETRICSW ncm;
+    ncm.cbSize = sizeof(NONCLIENTMETRICSW);
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
 
-    BeginPaint(hDlg, &ps);
-    hdc = ps.hdc;
+    ctx->hFontTitle = CreateFontW(24, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable");
+    ctx->hFontBody = CreateFontW(14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable");
+    ctx->hFontButton = CreateFontW(13, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Variable");
+    ctx->hFontIcon = CreateFontW(28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Symbol");
+}
+
+static void DestroyConfirmFonts(CONFIRM_DLG_CONTEXT *ctx)
+{
+    if (ctx->hFontTitle) DeleteObject(ctx->hFontTitle);
+    if (ctx->hFontBody) DeleteObject(ctx->hFontBody);
+    if (ctx->hFontButton) DeleteObject(ctx->hFontButton);
+    if (ctx->hFontIcon) DeleteObject(ctx->hFontIcon);
+    if (ctx->hBrushCard) DeleteObject(ctx->hBrushCard);
+    if (ctx->hPenBorder) DeleteObject(ctx->hPenBorder);
+    if (ctx->hRegion) DeleteObject(ctx->hRegion);
+}
+
+static int CalculateDialogHeight(HWND hwnd, CONFIRM_DLG_CONTEXT *ctx, LPCWSTR text)
+{
+    RECT r = { 0, 0, CONFIRM_DLG_WIDTH - 80, 0 };
+    HDC hdc = GetDC(hwnd);
+    HFONT oldFont = (HFONT)SelectObject(hdc, ctx->hFontBody);
+    DrawTextW(hdc, text, -1, &r, DT_NOPREFIX | DT_PATH_ELLIPSIS | DT_WORDBREAK | DT_CALCRECT);
+    SelectObject(hdc, oldFont);
+    ReleaseDC(hwnd, hdc);
+
+    int textHeight = r.bottom - r.top;
+    int height = 40 + 50 + textHeight + 20 + 60 + 30; // icon + title + body + gap + buttons + padding
+    return min(max(height, CONFIRM_DLG_HEIGHT_MIN), CONFIRM_DLG_HEIGHT_MAX);
+}
+
+static void DrawConfirmCard(HWND hwnd, HDC hdc, CONFIRM_DLG_CONTEXT *ctx, RECT *clientRect)
+{
+    const ARNAVOS_CONFIRM_COLORS *clr = GetConfirmColors(ctx->nKindOfDialog);
+
+    /* Fill rounded rect background */
+    HBRUSH hBrush = CreateSolidBrush(clr->bgCard);
+    HRGN hRgn = CreateRoundedRectRgnEx(clientRect->right, clientRect->bottom, CARD_CORNER_RADIUS);
+    FillRgn(hdc, hRgn, hBrush);
+    DeleteObject(hRgn);
+    DeleteObject(hBrush);
+
+    /* Subtle border */
+    HPEN hPen = CreatePen(PS_SOLID, 1, clr->borderSubtle);
+    HGDIOBJ oldPen = SelectObject(hdc, hPen);
+    HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+
+    RoundRect(hdc, 0, 0, clientRect->right, clientRect->bottom, CARD_CORNER_RADIUS * 2, CARD_CORNER_RADIUS * 2);
+
+    SelectObject(hdc, oldPen);
+    SelectObject(hdc, oldBrush);
+    DeleteObject(hPen);
+}
+
+static void DrawIconCircle(HWND hwnd, HDC hdc, CONFIRM_DLG_CONTEXT *ctx, RECT *rect)
+{
+    const ARNAVOS_CONFIRM_COLORS *clr = GetConfirmColors(ctx->nKindOfDialog);
+
+    int centerX = rect->left + (rect->right - rect->left) / 2;
+    int centerY = rect->top + 50;
+    int radius = 36;
+
+    /* Background circle */
+    HBRUSH hBrush = CreateSolidBrush(clr->iconBg);
+    HPEN hPen = CreatePen(PS_SOLID, 1, clr->accentPrimary);
+    HGDIOBJ oldBrush = SelectObject(hdc, hBrush);
+    HGDIOBJ oldPen = SelectObject(hdc, hPen);
+
+    Ellipse(hdc, centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+
+    SelectObject(hdc, oldBrush);
+    SelectObject(hdc, oldPen);
+    DeleteObject(hBrush);
+    DeleteObject(hPen);
+
+    /* Icon text */
+    HFONT oldFont = (HFONT)SelectObject(hdc, ctx->hFontIcon);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, GetSysColor(COLOR_BTNTEXT));
+    SetTextColor(hdc, clr->accentPrimary);
 
-    GetClientRect(GetDlgItem(hDlg, IDC_YESTOALL_MESSAGE), &r);
-    /* this will remap the rect to dialog coords */
-    MapWindowPoints(GetDlgItem(hDlg, IDC_YESTOALL_MESSAGE), hDlg, (LPPOINT)&r, 2);
-    hOldFont = (HFONT)SelectObject(hdc, (HFONT)SendDlgItemMessageW(hDlg, IDC_YESTOALL_MESSAGE, WM_GETFONT, 0, 0));
-    DrawTextW(hdc, (LPWSTR)GetWindowLongPtrW(hDlg, DWLP_USER), -1, &r, DT_NOPREFIX | DT_PATH_ELLIPSIS | DT_WORDBREAK);
-    SelectObject(hdc, hOldFont);
-    EndPaint(hDlg, &ps);
+    WCHAR iconChar[2] = { 0 };
+    if (ctx->nKindOfDialog == ASK_DELETE_FILE || ctx->nKindOfDialog == ASK_DELETE_FOLDER ||
+        ctx->nKindOfDialog == ASK_DELETE_MULTIPLE_ITEM || ctx->nKindOfDialog == ASK_DELETE_SELECTED ||
+        ctx->nKindOfDialog == ASK_CANT_TRASH_ITEM) {
+        iconChar[0] = 0xE74D;  // Delete icon
+    } else if (ctx->nKindOfDialog == ASK_TRASH_FILE || ctx->nKindOfDialog == ASK_TRASH_FOLDER ||
+               ctx->nKindOfDialog == ASK_TRASH_MULTIPLE_ITEM) {
+        iconChar[0] = 0xE74D;  // Recycle bin
+    } else if (ctx->nKindOfDialog == ASK_OVERWRITE_FILE || ctx->nKindOfDialog == ASK_OVERWRITE_FOLDER) {
+        iconChar[0] = 0xE8EB;  // Replace/Warning
+    } else {
+        iconChar[0] = 0xE733;  // Folder merge
+    }
 
-    return TRUE;
+    RECT iconRect = { centerX - 18, centerY - 18, centerX + 18, centerY + 18 };
+    DrawTextW(hdc, iconChar, 1, &iconRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, oldFont);
 }
 
-static INT_PTR ConfirmMsgBox_Init(HWND hDlg, LPARAM lParam)
+static void DrawTitle(HWND hwnd, HDC hdc, CONFIRM_DLG_CONTEXT *ctx, RECT *rect)
 {
-    struct confirm_msg_info *info = (struct confirm_msg_info *)lParam;
-    INT xPos, yOffset;
-    int width, height;
-    HFONT hOldFont;
-    HDC hdc;
-    RECT r;
+    const ARNAVOS_CONFIRM_COLORS *clr = GetConfirmColors(ctx->nKindOfDialog);
 
-    SetWindowTextW(hDlg, info->lpszCaption);
-    ShowWindow(GetDlgItem(hDlg, IDC_YESTOALL_MESSAGE), SW_HIDE);
-    SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)info->lpszText);
-    SendDlgItemMessageW(hDlg, IDC_YESTOALL_ICON, STM_SETICON, (WPARAM)info->hIcon, 0);
+    HFONT oldFont = (HFONT)SelectObject(hdc, ctx->hFontTitle);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, clr->fgPrimary);
 
-    /* compute the text height and resize the dialog */
-    GetClientRect(GetDlgItem(hDlg, IDC_YESTOALL_MESSAGE), &r);
-    hdc = GetDC(hDlg);
-    yOffset = r.bottom;
-    hOldFont = (HFONT)SelectObject(hdc, (HFONT)SendDlgItemMessageW(hDlg, IDC_YESTOALL_MESSAGE, WM_GETFONT, 0, 0));
-    DrawTextW(hdc, info->lpszText, -1, &r, DT_NOPREFIX | DT_PATH_ELLIPSIS | DT_WORDBREAK | DT_CALCRECT);
-    SelectObject(hdc, hOldFont);
-    yOffset -= r.bottom;
-    yOffset = min(yOffset, 35);  /* don't make the dialog too small */
-    ReleaseDC(hDlg, hdc);
+    RECT r = *rect;
+    r.top = 105;
+    r.left = 40;
+    r.right = rect->right - 40;
+    r.bottom = 135;
 
-    GetClientRect(hDlg, &r);
-    xPos = r.right - 7;
-    GetWindowRect(hDlg, &r);
-    width = r.right - r.left;
-    height = r.bottom - r.top - yOffset;
-    MoveWindow(hDlg, (GetSystemMetrics(SM_CXSCREEN) - width)/2,
-        (GetSystemMetrics(SM_CYSCREEN) - height)/2, width, height, FALSE);
+    DrawTextW(hdc, ctx->lpszCaption, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-    confirm_msg_move_button(hDlg, IDCANCEL,     &xPos, yOffset, info->bYesToAll);
-    confirm_msg_move_button(hDlg, IDNO,         &xPos, yOffset, TRUE);
-    confirm_msg_move_button(hDlg, IDC_YESTOALL, &xPos, yOffset, info->bYesToAll);
-    confirm_msg_move_button(hDlg, IDYES,        &xPos, yOffset, TRUE);
-
-    return TRUE;
+    SelectObject(hdc, oldFont);
 }
 
-static INT_PTR CALLBACK ConfirmMsgBoxProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+static void DrawBody(HWND hwnd, HDC hdc, CONFIRM_DLG_CONTEXT *ctx, RECT *rect)
 {
-    switch (uMsg)
+    const ARNAVOS_CONFIRM_COLORS *clr = GetConfirmColors(ctx->nKindOfDialog);
+
+    HFONT oldFont = (HFONT)SelectObject(hdc, ctx->hFontBody);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, clr->fgSecondary);
+
+    RECT r = *rect;
+    r.top = 140;
+    r.left = 40;
+    r.right = rect->right - 40;
+    r.bottom = rect->bottom - 80;
+
+    DrawTextW(hdc, ctx->lpszText, -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX | DT_PATH_ELLIPSIS);
+
+    SelectObject(hdc, oldFont);
+}
+
+static void DrawButton(HDC hdc, RECT *r, CONFIRM_DLG_CONTEXT *ctx, UINT ctlId, BOOL isPrimary, BOOL hovered, BOOL focused)
+{
+    const ARNAVOS_CONFIRM_COLORS *clr = GetConfirmColors(ctx->nKindOfDialog);
+    int radius = 8;
+
+    COLORREF bgColor;
+    if (isPrimary) {
+        bgColor = hovered ? clr->accentGlow : clr->accentPrimary;
+    } else {
+        bgColor = hovered ? clr->buttonBgHover : clr->buttonBg;
+    }
+
+    HBRUSH hBrush = CreateSolidBrush(bgColor);
+    HRGN hRgn = CreateRoundRectRgn(r->left, r->top, r->right + 1, r->bottom + 1, radius * 2, radius * 2);
+    FillRgn(hdc, hRgn, hBrush);
+    DeleteObject(hRgn);
+    DeleteObject(hBrush);
+
+    /* Border for secondary buttons */
+    if (!isPrimary) {
+        HPEN hPen = CreatePen(PS_SOLID, 1, clr->buttonBorder);
+        HGDIOBJ oldPen = SelectObject(hdc, hPen);
+        HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        RoundRect(hdc, r->left, r->top, r->right, r->bottom, radius * 2, radius * 2);
+        SelectObject(hdc, oldPen);
+        SelectObject(hdc, oldBrush);
+        DeleteObject(hPen);
+    }
+
+    /* Focus rectangle */
+    if (focused) {
+        RECT fr = *r;
+        fr.left += 2; fr.top += 2; fr.right -= 2; fr.bottom -= 2;
+        HPEN hPen = CreatePen(PS_SOLID, 2, clr->accentPrimary);
+        HGDIOBJ oldPen = SelectObject(hdc, hPen);
+        HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        RoundRect(hdc, fr.left, fr.top, fr.right, fr.bottom, radius * 2, radius * 2);
+        SelectObject(hdc, oldPen);
+        SelectObject(hdc, oldBrush);
+        DeleteObject(hPen);
+    }
+
+    /* Button text */
+    WCHAR btnText[64];
+    GetDlgItemTextW(WindowFromDC(hdc), ctlId, btnText, 64);
+
+    HFONT oldFont = (HFONT)SelectObject(hdc, ctx->hFontButton);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, isPrimary ? RGB(0xFF,0xFF,0xFF) : clr->buttonText);
+
+    DrawTextW(hdc, btnText, -1, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, oldFont);
+}
+
+static INT_PTR CALLBACK ConfirmDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    CONFIRM_DLG_CONTEXT *ctx = (CONFIRM_DLG_CONTEXT *)GetWindowLongPtrW(hwnd, DWLP_USER);
+
+    switch (msg)
     {
         case WM_INITDIALOG:
-            return ConfirmMsgBox_Init(hDlg, lParam);
+        {
+            CONFIRM_MSG_INFO *info = (CONFIRM_MSG_INFO *)lParam;
+            ctx = (CONFIRM_DLG_CONTEXT *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(CONFIRM_DLG_CONTEXT));
+            SetWindowLongPtrW(hwnd, DWLP_USER, (LONG_PTR)ctx);
+
+            ctx->lpszText = info->lpszText;
+            ctx->lpszCaption = info->lpszCaption;
+            ctx->hIcon = info->hIcon;
+            ctx->bYesToAll = info->bYesToAll;
+            ctx->nKindOfDialog = info->nKindOfDialog;
+            ctx->isDark = IsDarkTheme();
+
+            /* Hide standard controls */
+            ShowWindow(GetDlgItem(hwnd, IDC_YESTOALL_MESSAGE), SW_HIDE);
+            ShowWindow(GetDlgItem(hwnd, IDC_YESTOALL_ICON), SW_HIDE);
+
+            /* Create fonts and GDI objects */
+            CreateConfirmFonts(ctx, hwnd);
+            const ARNAVOS_CONFIRM_COLORS *clr = GetConfirmColors(ctx->nKindOfDialog);
+            ctx->hBrushCard = CreateSolidBrush(clr->bgCard);
+            ctx->hPenBorder = CreatePen(PS_SOLID, 1, clr->borderSubtle);
+
+            /* Create rounded window region */
+            RECT clientRect;
+            GetClientRect(hwnd, &clientRect);
+            ctx->hRegion = CreateRoundedRectRgnEx(clientRect.right, clientRect.bottom, CARD_CORNER_RADIUS);
+            SetWindowRgn(hwnd, ctx->hRegion, TRUE);
+
+            /* Enable Mica/Glass backdrop */
+            EnableMicaBackdrop(hwnd, ctx->isDark);
+
+            /* Set window title */
+            SetWindowTextW(hwnd, ctx->lpszCaption);
+
+            /* Set button texts based on dialog type */
+            WCHAR yesText[32], noText[32], yestoallText[32], cancelText[32];
+
+            if (ctx->nKindOfDialog == ASK_DELETE_FILE || ctx->nKindOfDialog == ASK_DELETE_FOLDER ||
+                ctx->nKindOfDialog == ASK_DELETE_MULTIPLE_ITEM || ctx->nKindOfDialog == ASK_DELETE_SELECTED ||
+                ctx->nKindOfDialog == ASK_CANT_TRASH_ITEM) {
+                LoadStringW(shell32_hInstance, IDS_DELETE, yesText, 32);
+            } else if (ctx->nKindOfDialog == ASK_TRASH_FILE || ctx->nKindOfDialog == ASK_TRASH_FOLDER ||
+                       ctx->nKindOfDialog == ASK_TRASH_MULTIPLE_ITEM) {
+                LoadStringW(shell32_hInstance, IDS_TRASHITEM_TEXT, yesText, 32);
+                if (!yesText[0]) LoadStringW(shell32_hInstance, 830, yesText, 32); // fallback
+            } else {
+                LoadStringW(shell32_hInstance, IDS_REPLACE, yesText, 32);
+                if (!yesText[0]) wcscpy(yesText, L"Replace");
+            }
+
+            LoadStringW(shell32_hInstance, IDS_NO, noText, 32);
+            if (!noText[0]) wcscpy(noText, L"No");
+
+            LoadStringW(shell32_hInstance, IDS_YESTOALL, yestoallText, 32);
+            if (!yestoallText[0]) wcscpy(yestoallText, L"Yes to all");
+
+            LoadStringW(shell32_hInstance, IDS_CANCEL, cancelText, 32);
+            if (!cancelText[0]) wcscpy(cancelText, L"Cancel");
+
+            SetWindowTextW(GetDlgItem(hwnd, IDYES), yesText);
+            SetWindowTextW(GetDlgItem(hwnd, IDNO), noText);
+            SetWindowTextW(GetDlgItem(hwnd, IDC_YESTOALL), yestoallText);
+            SetWindowTextW(GetDlgItem(hwnd, IDCANCEL), cancelText);
+
+            /* Set button fonts */
+            SendDlgItemMessageW(hwnd, IDYES, WM_SETFONT, (WPARAM)ctx->hFontButton, TRUE);
+            SendDlgItemMessageW(hwnd, IDNO, WM_SETFONT, (WPARAM)ctx->hFontButton, TRUE);
+            SendDlgItemMessageW(hwnd, IDC_YESTOALL, WM_SETFONT, (WPARAM)ctx->hFontButton, TRUE);
+            SendDlgItemMessageW(hwnd, IDCANCEL, WM_SETFONT, (WPARAM)ctx->hFontButton, TRUE);
+
+            /* Calculate and set dialog size */
+            int height = CalculateDialogHeight(hwnd, ctx, ctx->lpszText);
+            RECT r;
+            GetWindowRect(hwnd, &r);
+            int width = CONFIRM_DLG_WIDTH;
+            MoveWindow(hwnd,
+                (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
+                (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
+                width, height, TRUE);
+
+            /* Position buttons at bottom */
+            GetClientRect(hwnd, &r);
+            int btnY = r.bottom - 50;
+            int btnWidth = 100;
+            int btnHeight = 36;
+            int gap = 12;
+            int totalBtns = 4;
+            if (!ctx->bYesToAll) totalBtns = 3;
+
+            int startX = (r.right - (totalBtns * btnWidth + (totalBtns - 1) * gap)) / 2;
+
+            MoveWindow(GetDlgItem(hwnd, IDYES), startX, btnY, btnWidth, btnHeight, TRUE);
+            MoveWindow(GetDlgItem(hwnd, IDNO), startX + btnWidth + gap, btnY, btnWidth, btnHeight, TRUE);
+
+            if (ctx->bYesToAll) {
+                MoveWindow(GetDlgItem(hwnd, IDC_YESTOALL), startX + 2*(btnWidth + gap), btnY, btnWidth + 20, btnHeight, TRUE);
+                MoveWindow(GetDlgItem(hwnd, IDCANCEL), startX + 3*(btnWidth + gap) + 20, btnY, btnWidth, btnHeight, TRUE);
+            } else {
+                ShowWindow(GetDlgItem(hwnd, IDC_YESTOALL), SW_HIDE);
+                MoveWindow(GetDlgItem(hwnd, IDCANCEL), startX + 2*(btnWidth + gap), btnY, btnWidth, btnHeight, TRUE);
+            }
+
+            /* Set button styles to owner-draw */
+            SetWindowLongPtrW(GetDlgItem(hwnd, IDYES), GWL_STYLE,
+                GetWindowLongPtrW(GetDlgItem(hwnd, IDYES), GWL_STYLE) | BS_OWNERDRAW);
+            SetWindowLongPtrW(GetDlgItem(hwnd, IDNO), GWL_STYLE,
+                GetWindowLongPtrW(GetDlgItem(hwnd, IDNO), GWL_STYLE) | BS_OWNERDRAW);
+            SetWindowLongPtrW(GetDlgItem(hwnd, IDC_YESTOALL), GWL_STYLE,
+                GetWindowLongPtrW(GetDlgItem(hwnd, IDC_YESTOALL), GWL_STYLE) | BS_OWNERDRAW);
+            SetWindowLongPtrW(GetDlgItem(hwnd, IDCANCEL), GWL_STYLE,
+                GetWindowLongPtrW(GetDlgItem(hwnd, IDCANCEL), GWL_STYLE) | BS_OWNERDRAW);
+
+            return TRUE;
+        }
+
+        case WM_DESTROY:
+            if (ctx) {
+                DestroyConfirmFonts(ctx);
+                HeapFree(GetProcessHeap(), 0, ctx);
+            }
+            return TRUE;
+
+        case WM_ERASEBKGND:
+            return TRUE;  // We paint everything in WM_PAINT
+
         case WM_PAINT:
-            return ConfirmMsgBox_Paint(hDlg);
+        {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+
+            /* Double-buffered painting */
+            RECT clientRect;
+            GetClientRect(hwnd, &clientRect);
+            int width = clientRect.right - clientRect.left;
+            int height = clientRect.bottom - clientRect.top;
+
+            HDC hMemDC = CreateCompatibleDC(hdc);
+            HBITMAP hMemBmp = CreateCompatibleBitmap(hdc, width, height);
+            HBITMAP hOldBmp = (HBITMAP)SelectObject(hMemDC, hMemBmp);
+
+            /* Draw card background */
+            DrawConfirmCard(hwnd, hMemDC, ctx, &clientRect);
+
+            /* Draw icon circle */
+            DrawIconCircle(hwnd, hMemDC, ctx, &clientRect);
+
+            /* Draw title */
+            DrawTitle(hwnd, hMemDC, ctx, &clientRect);
+
+            /* Draw body text */
+            DrawBody(hwnd, hMemDC, ctx, &clientRect);
+
+            /* Blit to screen */
+            BitBlt(hdc, 0, 0, width, height, hMemDC, 0, 0, SRCCOPY);
+
+            SelectObject(hMemDC, hOldBmp);
+            DeleteObject(hMemBmp);
+            DeleteDC(hMemDC);
+
+            EndPaint(hwnd, &ps);
+            return TRUE;
+        }
+
+        case WM_DRAWITEM:
+        {
+            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            if (dis->CtlType == ODT_BUTTON &&
+                (dis->CtlID == IDYES || dis->CtlID == IDNO ||
+                 dis->CtlID == IDC_YESTOALL || dis->CtlID == IDCANCEL))
+            {
+                BOOL hovered = (dis->itemState & ODS_HOTLIGHT) || (dis->itemState & ODS_SELECTED);
+                BOOL focused = (dis->itemState & ODS_FOCUS);
+                BOOL isPrimary = (dis->CtlID == IDYES);  // Yes/Replace/Delete is primary (destructive or constructive)
+
+                DrawButton(dis->hDC, &dis->rcItem, ctx, dis->CtlID, isPrimary, hovered, focused);
+                return TRUE;
+            }
+            return FALSE;
+        }
+
         case WM_COMMAND:
-            EndDialog(hDlg, wParam);
+            EndDialog(hwnd, wParam);
             break;
+
         case WM_CLOSE:
-            EndDialog(hDlg, IDCANCEL);
+            EndDialog(hwnd, IDCANCEL);
             break;
     }
     return FALSE;
 }
 
-int SHELL_ConfirmMsgBox(HWND hWnd, LPWSTR lpszText, LPWSTR lpszCaption, HICON hIcon, BOOL bYesToAll)
+int SHELL_ConfirmMsgBox(HWND hWnd, LPWSTR lpszText, LPWSTR lpszCaption, HICON hIcon, BOOL bYesToAll, int nKindOfDialog)
 {
-    struct confirm_msg_info info;
+    CONFIRM_MSG_INFO info;
 
     info.lpszText = lpszText;
     info.lpszCaption = lpszCaption;
     info.hIcon = hIcon;
     info.bYesToAll = bYesToAll;
-    return DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_YESTOALL_MSGBOX), hWnd, ConfirmMsgBoxProc, (LPARAM)&info);
+    info.nKindOfDialog = nKindOfDialog;
+
+    return DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_YESTOALL_MSGBOX), hWnd, ConfirmDlgProc, (LPARAM)&info);
 }
 
 /* confirmation dialogs content */
@@ -356,7 +868,7 @@ static BOOL SHELL_ConfirmDialogW(HWND hWnd, int nKindOfDialog, LPCWSTR szDir, FI
                    szText, 0, 0, szBuffer, sizeof(szBuffer), (va_list*)args);
     hIcon = LoadIconW(ids.hIconInstance, (LPWSTR)MAKEINTRESOURCE(ids.icon_resource_id));
 
-    ret = SHELL_ConfirmMsgBox(hWnd, szBuffer, szCaption, hIcon, op && op->bManyItems);
+    ret = SHELL_ConfirmMsgBox(hWnd, szBuffer, szCaption, hIcon, op && op->bManyItems, nKindOfDialog);
     if (op)
     {
         if (ret == IDC_YESTOALL)
@@ -624,6 +1136,7 @@ static void _SetOperationTexts(FILE_OPERATION *op, LPCWSTR src, LPCWSTR dest) {
     FormatMessageW(FORMAT_MESSAGE_FROM_STRING|FORMAT_MESSAGE_ARGUMENT_ARRAY,
                    op->szBuilderString, 0, 0, szFinalString, sizeof(szFinalString), (va_list*)args);
 
+    /* Keep legacy lines for compatibility */
     op->progress->SetLine(1, fileSpecS, false, NULL);
     op->progress->SetLine(2, szFinalString, false, NULL);
 }

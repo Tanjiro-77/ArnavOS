@@ -127,8 +127,19 @@ typedef struct tagBITMAPINFOHEADER
 
 static RGBQUAD MainPalette[16];
 
-#define PALETTE_FADE_STEPS  12
-#define PALETTE_FADE_TIME   (15 * 1000) /* 15 ms */
+/* Pill progress bar globals */
+static PVOID g_PillFillBitmap = NULL;
+static PBITMAPINFOHEADER g_PillFillInfo = NULL;
+static LPRGBQUAD g_PillFillPalette = NULL;
+static ULONG g_PillFillWidth = 0;
+static ULONG g_PillFillHeight = 0;
+static ULONG g_PillBgLeft = 0;
+static ULONG g_PillBgTop = 0;
+static ULONG g_PillBgWidth = 0;
+static ULONG g_PillBgHeight = 0;
+
+#define PALETTE_FADE_STEPS  24
+#define PALETTE_FADE_TIME   (12 * 1000) /* 12 ms */
 
 static VOID
 BootLogoFadeIn(VOID)
@@ -343,26 +354,34 @@ BootAnimTickProgressBar(
 }
 
 #ifdef INBV_ROTBAR_IMPLEMENTED
+
+/* Pill progress bar globals - Windows 11/12 style sliding highlight */
+static ULONG g_PillBgLeft = 0;
+static ULONG g_PillBgTop = 0;
+static ULONG g_PillBgWidth = 0;
+static ULONG g_PillBgHeight = 0;
+
+/* Pill highlight animation state */
+static LONG g_PillHighlightPos = 0;          // Current position of cyan highlight (signed for smooth math)
+static LONG g_PillHighlightDir = 1;          // Direction: 1 = right, -1 = left
+static ULONG g_PillHighlightWidth = 48;      // Width of the sweeping cyan pill segment (pixels)
+static ULONG g_PillTrackLeft = 0;            // Inner track left edge (content area)
+static ULONG g_PillTrackRight = 0;           // Inner track right edge (content area)
+
 static
 VOID
 NTAPI
 InbvRotationThread(
     _In_ PVOID Context)
 {
-    ULONG X, Y, Index, Total;
+    ULONG Index = 0;
+    ULONG Total = 0;
+    ULONG X, Y;
     LARGE_INTEGER Delay = {{0}};
 
     UNREFERENCED_PARAMETER(Context);
 
     InbvAcquireLock();
-    if (RotBarSelection == RB_SQUARE_CELLS)
-    {
-        Index = 0;
-    }
-    else
-    {
-        Index = 32;
-    }
     X = ProgressBarLeft + 2;
     Y = ProgressBarTop + 2;
     InbvReleaseLock();
@@ -417,18 +436,44 @@ InbvRotationThread(
         }
         else if (RotBarSelection == RB_PROGRESS_BAR)
         {
-            Delay.QuadPart = -600000LL; // 60 ms
-            Total = SCREEN_WIDTH;
-            Index %= Total;
+            /* Windows 11/12 style sliding cyan pill highlight on dark track */
+            Delay.QuadPart = -300000LL; // 30 ms smooth animation
 
-            /* Right part */
-            VidBufferToScreenBlt(RotLineBuffer, Index, SCREEN_HEIGHT-6, SCREEN_WIDTH - Index, 6, SCREEN_WIDTH);
-            if (Index > 0)
+            /* Validate track dimensions */
+            if (g_PillTrackRight > g_PillTrackLeft && g_PillTrackRight - g_PillTrackLeft > g_PillHighlightWidth)
             {
-                /* Left part */
-                VidBufferToScreenBlt(RotLineBuffer + (SCREEN_WIDTH - Index) / 2, 0, SCREEN_HEIGHT-6, Index - 2, 6, SCREEN_WIDTH);
+                ULONG TrackWidth = g_PillTrackRight - g_PillTrackLeft;
+
+                /* Clear previous highlight position (draw dark track background) */
+                VidSolidColorFill(g_PillTrackLeft,
+                                  g_PillBgTop + 3,
+                                  g_PillTrackRight,
+                                  g_PillBgTop + g_PillBgHeight - 3,
+                                  BV_COLOR_DARK_GRAY);
+
+                /* Advance highlight position */
+                g_PillHighlightPos += (LONG)(4 * g_PillHighlightDir); // 4 pixels per frame
+
+                /* Bounce at edges */
+                if (g_PillHighlightPos >= (LONG)(TrackWidth - g_PillHighlightWidth))
+                {
+                    g_PillHighlightPos = (LONG)(TrackWidth - g_PillHighlightWidth);
+                    g_PillHighlightDir = -1;
+                }
+                else if (g_PillHighlightPos <= 0)
+                {
+                    g_PillHighlightPos = 0;
+                    g_PillHighlightDir = 1;
+                }
+
+                /* Draw the sleek cyan pill highlight */
+                ULONG HighlightLeft = g_PillTrackLeft + (ULONG)g_PillHighlightPos;
+                ULONG HighlightRight = HighlightLeft + g_PillHighlightWidth;
+                ULONG HighlightTop = g_PillBgTop + 3;
+                ULONG HighlightBottom = g_PillBgTop + g_PillBgHeight - 3;
+
+                VidSolidColorFill(HighlightLeft, HighlightTop, HighlightRight, HighlightBottom, BV_COLOR_LIGHT_CYAN);
             }
-            Index += 32;
         }
 
         InbvReleaseLock();
@@ -595,6 +640,8 @@ DisplayBootBitmap(
 #ifdef REACTOS_FANCY_BOOT
         /* Decide whether this is a good time to change our logo ;^) */
         BOOLEAN IsXmas = IsXmasTime();
+#else
+        BOOLEAN IsXmas = FALSE;
 #endif
 
         /* Is the boot driver installed? */
@@ -606,50 +653,8 @@ DisplayBootBitmap(
          */
         MmChangeKernelResourceSectionProtection(MM_READWRITE);
 
-        /* Load boot screen logo */
-        BootLogo = InbvGetResourceAddress(
-            SELECT_LOGO_ID(IDB_LOGO_DEFAULT, IsXmas, IDB_LOGO_XMAS));
-
-#ifdef REACTOS_SKUS
-        Text = NULL;
-        if (SharedUserData->NtProductType == NtProductWinNt)
-        {
-#ifdef INBV_ROTBAR_IMPLEMENTED
-            /* Workstation product, use appropriate status bar color */
-            Bar = InbvGetResourceAddress(IDB_BAR_WKSTA);
-#endif
-        }
-        else
-        {
-            /* Display correct branding based on server suite */
-            if (ExVerifySuite(StorageServer))
-            {
-                /* Storage Server Edition */
-                Text = InbvGetResourceAddress(IDB_STORAGE_SERVER);
-            }
-            else if (ExVerifySuite(ComputeServer))
-            {
-                /* Compute Cluster Edition */
-                Text = InbvGetResourceAddress(IDB_CLUSTER_SERVER);
-            }
-            else
-            {
-                /* Normal edition */
-                Text = InbvGetResourceAddress(
-                    SELECT_LOGO_ID(IDB_SERVER_LOGO, IsXmas, IDB_LOGO_XMAS));
-            }
-
-#ifdef INBV_ROTBAR_IMPLEMENTED
-            /* Server product, use appropriate status bar color */
-            Bar = InbvGetResourceAddress(IDB_BAR_DEFAULT);
-#endif
-        }
-#else // REACTOS_SKUS
-#ifdef INBV_ROTBAR_IMPLEMENTED
-        /* Use default status bar */
-        Bar = InbvGetResourceAddress(IDB_BAR_WKSTA);
-#endif
-#endif // REACTOS_SKUS
+        /* Load Dark Horizon branded boot screen logo */
+        BootLogo = InbvGetResourceAddress(IDB_DARK_HORIZON_LOGO);
 
         /* Make sure we have a logo */
         if (BootLogo)
@@ -659,47 +664,55 @@ DisplayBootBitmap(
             LPRGBQUAD Palette = (LPRGBQUAD)((PUCHAR)BootLogo + BitmapInfoHeader->biSize);
             RtlCopyMemory(MainPalette, Palette, sizeof(MainPalette));
 
-            /* Draw the logo at the center of the screen */
+            /* Draw the Dark Horizon logo at the center of the screen */
             BitBltAligned(BootLogo,
                           TRUE,
                           AL_HORIZONTAL_CENTER,
                           AL_VERTICAL_CENTER,
-                          0, 0, 0, 34);
+                          0, 0, 0, 80); // Lower margin to make room for pill progress bar
 
 #ifdef INBV_ROTBAR_IMPLEMENTED
-            /* Choose progress bar */
-            TempRotBarSelection = ROT_BAR_DEFAULT_MODE;
+            /* Choose progress bar - we use pill style */
+            TempRotBarSelection = RB_PROGRESS_BAR;
 #endif
 
-            /* Set progress bar coordinates and display it */
+            /* Set progress bar coordinates for pill progress bar (centered, above copyright) */
             InbvSetProgressBarCoordinates(VID_PROGRESS_BAR_LEFT,
                                           VID_PROGRESS_BAR_TOP);
-
-#ifdef REACTOS_SKUS
-            /* Check for non-workstation products */
-            if (SharedUserData->NtProductType != NtProductWinNt)
-            {
-                /* Overwrite part of the logo for a server product */
-                InbvScreenToBufferBlt(Buffer, VID_SKU_SAVE_AREA_LEFT,
-                                      VID_SKU_SAVE_AREA_TOP, 7, 7, 8);
-                InbvSolidColorFill(VID_SKU_AREA_LEFT, VID_SKU_AREA_TOP,
-                                   VID_SKU_AREA_RIGHT, VID_SKU_AREA_BOTTOM, BV_COLOR_BLACK);
-                InbvBufferToScreenBlt(Buffer, VID_SKU_SAVE_AREA_LEFT,
-                                      VID_SKU_SAVE_AREA_TOP, 7, 7, 8);
-
-                /* In setup mode, you haven't selected a SKU yet */
-                if (ExpInTextModeSetup) Text = NULL;
-            }
-#endif // REACTOS_SKUS
         }
 
-        /* Load and draw progress bar bitmap */
-        BootProgress = InbvGetResourceAddress(IDB_PROGRESS_BAR);
-        BitBltAligned(BootProgress,
-                      TRUE,
-                      AL_HORIZONTAL_CENTER,
-                      AL_VERTICAL_CENTER,
-                      0, 118, 0, 0);
+        /* Load and draw pill progress bar background bitmap */
+        PVOID PillBg = InbvGetResourceAddress(IDB_PILL_PROGRESS_BG);
+        if (PillBg)
+        {
+            /* Store pill background dimensions for animation thread */
+            PBITMAPINFOHEADER PillBgInfo = (PBITMAPINFOHEADER)PillBg;
+            g_PillBgWidth = PillBgInfo->biWidth;
+            g_PillBgHeight = PillBgInfo->biHeight;
+
+            /* Calculate centered position */
+            g_PillBgLeft = (SCREEN_WIDTH - g_PillBgWidth) / 2;
+            g_PillBgTop = (SCREEN_HEIGHT - g_PillBgHeight) / 2 + 110; // Position below logo
+
+            /* Draw at calculated position */
+            BitBltPalette(PillBg, TRUE, g_PillBgLeft, g_PillBgTop);
+
+            /* Initialize pill highlight animation track (inner content area with 4px padding on each side) */
+            if (g_PillBgWidth > 8)
+            {
+                g_PillTrackLeft = g_PillBgLeft + 4;
+                g_PillTrackRight = g_PillBgLeft + g_PillBgWidth - 4;
+            }
+            else
+            {
+                g_PillTrackLeft = g_PillBgLeft;
+                g_PillTrackRight = g_PillBgLeft + g_PillBgWidth;
+            }
+
+            /* Reset highlight animation state */
+            g_PillHighlightPos = 0;
+            g_PillHighlightDir = 1;
+        }
 
         /* Load and draw copyright text bitmap */
         BootCopy = InbvGetResourceAddress(IDB_COPYRIGHT);
@@ -709,44 +722,17 @@ DisplayBootBitmap(
                       AL_VERTICAL_BOTTOM,
                       22, 0, 0, 20);
 
-#ifdef REACTOS_SKUS
-        /* Draw the SKU text if it exits */
-        if (Text)
-            BitBltPalette(Text, TRUE, VID_SKU_TEXT_LEFT, VID_SKU_TEXT_TOP);
-#endif
-
 #ifdef INBV_ROTBAR_IMPLEMENTED
-        if ((TempRotBarSelection == RB_SQUARE_CELLS) && Bar)
-        {
-            /* Save previous screen pixels to buffer */
-            InbvScreenToBufferBlt(Buffer, 0, 0, 22, 9, 24);
-            /* Draw the progress bar bit */
-            BitBltPalette(Bar, TRUE, 0, 0);
-            /* Store it in global buffer */
-            InbvScreenToBufferBlt(RotBarBuffer, 0, 0, 22, 9, 24);
-            /* Restore screen pixels */
-            InbvBufferToScreenBlt(Buffer, 0, 0, 22, 9, 24);
-        }
-
         /*
-         * Add a rotating bottom horizontal bar when using a progress bar,
-         * to show that ReactOS can be still alive when the bar does not
-         * appear to progress.
+         * Initialize pill progress bar animation
+         * We use a sliding cyan highlight on a dark track - no bitmap needed
          */
         if (TempRotBarSelection == RB_PROGRESS_BAR)
         {
-            LineBmp = InbvGetResourceAddress(IDB_ROTATING_LINE);
-            if (LineBmp)
-            {
-                /* Draw the line and store it in global buffer */
-                BitBltPalette(LineBmp, TRUE, 0, SCREEN_HEIGHT-6);
-                InbvScreenToBufferBlt(RotLineBuffer, 0, SCREEN_HEIGHT-6, SCREEN_WIDTH, 6, SCREEN_WIDTH);
-            }
-        }
-        else
-        {
-            /* Hide the simple progress bar if not used */
-            ShowProgressBar = FALSE;
+            /* Pill highlight animation is initialized above with track dimensions.
+             * No need to load pill fill bitmap - we use VidSolidColorFill for the sleek cyan sweep.
+             * IMPORTANT: Do NOT overwrite MainPalette here - it must retain the boot logo's palette for fade-in.
+             */
         }
 #endif // INBV_ROTBAR_IMPLEMENTED
 

@@ -56,6 +56,8 @@
 #define CMD_HELP_CONTENTS 0x130
 #define CMD_HELP_ABOUT_NOTEPAD    0x135
 #define CMD_AI_QUERY      0x145
+#define CMD_AI_POLISH     0x146
+#define CMD_AI_EXPLAIN    0x147
 
 /* Strings */
 #define STRING_PAGESETUP_HEADERVALUE 0x160

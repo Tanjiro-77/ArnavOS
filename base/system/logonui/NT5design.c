@@ -169,6 +169,16 @@ DrawProductName(HDC hdcMem)
     hFont = CreateFontIndirectW(&LogFont);
     if (hFont)
     {
+        WCHAR szBanner[128] = L"ArnavOS 1.0.0-release";
+        HKEY hKeyLock = NULL;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ArnavOS\\LockScreen", 0, KEY_READ, &hKeyLock) == ERROR_SUCCESS)
+        {
+            DWORD cb = sizeof(szBanner);
+            RegQueryValueExW(hKeyLock, L"BannerText", NULL, NULL, (LPBYTE)szBanner, &cb);
+            szBanner[_countof(szBanner) - 1] = L'\0';
+            RegCloseKey(hKeyLock);
+        }
+
         SelectObject(hdcMem, hFont);
         SetTextColor(hdcMem, RGB(220, 220, 230));
 
@@ -182,7 +192,7 @@ DrawProductName(HDC hdcMem)
         PrevBkMode = SetBkMode(hdcMem, TRANSPARENT);
 
         DrawTextW(hdcMem,
-                  L"ArnavOS 1.0.0-release",
+                  szBanner,
                   -1,
                   &TextRect,
                   DT_NOPREFIX | DT_WORDBREAK | DT_CENTER);
@@ -201,9 +211,30 @@ NT5_DrawLockScreenClock(HDC hdcMem)
     LOGFONTW lf;
     RECT rc;
     INT PrevBkMode;
+    DWORD dwClock24 = 1;
+    COLORREF crAccent = RGB(56, 189, 248);
+    HKEY hKeyLock = NULL;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ArnavOS\\LockScreen", 0, KEY_READ, &hKeyLock) == ERROR_SUCCESS)
+    {
+        DWORD cb = sizeof(DWORD);
+        RegQueryValueExW(hKeyLock, L"Clock24h", NULL, NULL, (LPBYTE)&dwClock24, &cb);
+        cb = sizeof(COLORREF);
+        RegQueryValueExW(hKeyLock, L"AccentColor", NULL, NULL, (LPBYTE)&crAccent, &cb);
+        RegCloseKey(hKeyLock);
+    }
 
     GetLocalTime(&st);
-    wsprintfW(szTime, L"%02u:%02u", st.wHour, st.wMinute);
+    if (dwClock24)
+    {
+        wsprintfW(szTime, L"%02u:%02u", st.wHour, st.wMinute);
+    }
+    else
+    {
+        WORD hr = st.wHour % 12;
+        if (hr == 0) hr = 12;
+        wsprintfW(szTime, L"%u:%02u %s", hr, st.wMinute, (st.wHour >= 12) ? L"PM" : L"AM");
+    }
     wsprintfW(szDate, L"%04u-%02u-%02u", st.wYear, st.wMonth, st.wDay);
 
     ZeroMemory(&lf, sizeof(lf));
@@ -232,7 +263,7 @@ NT5_DrawLockScreenClock(HDC hdcMem)
     if (hDateFont)
     {
         SelectObject(hdcMem, hDateFont);
-        SetTextColor(hdcMem, RGB(56, 189, 248));
+        SetTextColor(hdcMem, crAccent);
         rc.left = 0;
         rc.right = g_pInfo->cx;
         rc.top = 100;
@@ -296,9 +327,17 @@ NT5_DrawBaseBackground(HDC hdcDesktop)
             DeleteObject(hBgBrush);
 
             {
+                WCHAR szRawWall[MAX_PATH] = L"%SystemRoot%\\Web\\Wallpaper\\ArnavOS_Wallpaper_01.bmp";
                 WCHAR szWall[MAX_PATH];
-                ExpandEnvironmentStringsW(L"%SystemRoot%\\Web\\Wallpaper\\ArnavOS_Wallpaper_01.bmp",
-                                          szWall, _countof(szWall));
+                HKEY hKeyLock = NULL;
+                if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ArnavOS\\LockScreen", 0, KEY_READ, &hKeyLock) == ERROR_SUCCESS)
+                {
+                    DWORD cb = sizeof(szRawWall);
+                    RegQueryValueExW(hKeyLock, L"Wallpaper", NULL, NULL, (LPBYTE)szRawWall, &cb);
+                    szRawWall[_countof(szRawWall) - 1] = L'\0';
+                    RegCloseKey(hKeyLock);
+                }
+                ExpandEnvironmentStringsW(szRawWall, szWall, _countof(szWall));
                 HBITMAP hWall = (HBITMAP)LoadImageW(NULL, szWall, IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
                 if (hWall)
                 {

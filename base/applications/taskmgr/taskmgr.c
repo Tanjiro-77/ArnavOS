@@ -864,18 +864,18 @@ void SaveSettings(void)
 
 void TaskManager_AIQuery(VOID)
 {
-    WCHAR prompt[2048];
-    HANDLE hPipe;
-    DWORD dwWritten;
-
-    hPipe = CreateFileW(L"\\\\.\\pipe\\ArnavAI", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
-    if (hPipe != INVALID_HANDLE_VALUE)
+    typedef LPCWSTR (*PFN_AIQUERY)(LPCWSTR);
+    HMODULE hAi = LoadLibraryW(L"aiapi.dll");
+    if (hAi)
     {
-        _snwprintf(prompt, _countof(prompt) - 1, L"Show process information for AI analysis");
-        prompt[_countof(prompt) - 1] = L'\0';
-        WriteFile(hPipe, prompt, (DWORD)(wcslen(prompt) + 1) * sizeof(WCHAR), &dwWritten, NULL);
-
-        CloseHandle(hPipe);
+        PFN_AIQUERY pfn = (PFN_AIQUERY)GetProcAddress(hAi, "AiQuery");
+        LPCWSTR ans = pfn ? pfn(L"Check system RAM and CPU health for running processes") : NULL;
+        MessageBoxW(hMainWnd, ans ? ans : L"No response from ArnavAI.", L"ArnavOS Task Manager AI", MB_OK | MB_ICONINFORMATION);
+        FreeLibrary(hAi);
+    }
+    else
+    {
+        MessageBoxW(hMainWnd, L"Could not load aiapi.dll.", L"ArnavOS Task Manager AI", MB_OK | MB_ICONERROR);
     }
 }
 

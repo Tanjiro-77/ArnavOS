@@ -221,6 +221,11 @@
 #define IDS_COPY                 316
 #define IDS_DELETE               317
 #define IDS_PROPERTIES           318
+#define IDS_YES                  319
+#define IDS_NO                   320
+#define IDS_CANCEL               321
+#define IDS_REPLACE              322
+#define IDS_YESTOALL             323
 #define IDS_CUT                  324
 #define IDS_RESTORE              325
 #define IDS_DEFAULT_CLUSTER_SIZE 326

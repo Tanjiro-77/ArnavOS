@@ -52,4 +52,9 @@
 #define IDB_PROGRESS_BAR    21
 #define IDB_COPYRIGHT       22
 
-#define IDB_MAX_RESOURCES   IDB_COPYRIGHT
+/* ArnavOS Dark Horizon additions */
+#define IDB_DARK_HORIZON_LOGO   23
+#define IDB_PILL_PROGRESS_BG    24
+#define IDB_PILL_PROGRESS_FILL  25
+
+#define IDB_MAX_RESOURCES   IDB_PILL_PROGRESS_FILL

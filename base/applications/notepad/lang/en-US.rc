@@ -61,6 +61,12 @@ BEGIN
     BEGIN
         MENUITEM "&Status Bar", CMD_STATUSBAR
     END
+    POPUP "&ArnavAI"
+    BEGIN
+        MENUITEM "&Summarize with ArnavAI", CMD_AI_QUERY
+        MENUITEM "&Polish / Fix Grammar", CMD_AI_POLISH
+        MENUITEM "&Explain Code / Text", CMD_AI_EXPLAIN
+    END
     POPUP "&Help"
     BEGIN
         MENUITEM "View &Help", CMD_HELP_CONTENTS

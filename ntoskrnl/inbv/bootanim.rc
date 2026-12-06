@@ -27,3 +27,8 @@ IDB_SERVER_FOOTER   BITMAP "inbv/resources/fserver.bmp"
 IDB_ROTATING_LINE   BITMAP "inbv/resources/line.bmp"
 IDB_PROGRESS_BAR    BITMAP "inbv/resources/progress.bmp"
 IDB_COPYRIGHT       BITMAP "inbv/resources/copyright.bmp"
+
+/* ArnavOS Dark Horizon additions */
+IDB_DARK_HORIZON_LOGO   BITMAP "inbv/resources/dark_horizon.bmp"
+IDB_PILL_PROGRESS_BG    BITMAP "inbv/resources/pill_bg.bmp"
+IDB_PILL_PROGRESS_FILL  BITMAP "inbv/resources/pill_fill.bmp"

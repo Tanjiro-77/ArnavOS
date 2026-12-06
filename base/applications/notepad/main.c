@@ -16,7 +16,7 @@
 
 NOTEPAD_GLOBALS Globals;
 static ATOM aFINDMSGSTRING;
-static VOID NOTEPAD_AIQuery(VOID);
+static VOID NOTEPAD_AIQueryMode(LPCWSTR prefix);
 
 VOID NOTEPAD_EnableSearchMenu()
 {
@@ -76,7 +76,9 @@ static int NOTEPAD_MenuCommand(WPARAM wParam)
 
     case CMD_WRAP: DIALOG_EditWrap(); break;
     case CMD_FONT: DIALOG_SelectFont(); break;
-    case CMD_AI_QUERY: NOTEPAD_AIQuery(); break;
+    case CMD_AI_QUERY: NOTEPAD_AIQueryMode(L"Summarize and analyze this text"); break;
+    case CMD_AI_POLISH: NOTEPAD_AIQueryMode(L"Rewrite, polish, and fix grammar in this text"); break;
+    case CMD_AI_EXPLAIN: NOTEPAD_AIQueryMode(L"Explain this code or text step by step"); break;
 
     case CMD_STATUSBAR: DIALOG_ViewStatusBar(); break;
 
@@ -270,11 +272,31 @@ static VOID NOTEPAD_InitData(HINSTANCE hInstance)
 /***********************************************************************
  *           NOTEPAD_AIQuery
  */
-static VOID NOTEPAD_AIQuery(VOID)
+static VOID NOTEPAD_AIQueryMode(LPCWSTR prefix)
 {
-    WCHAR prompt[2048];
-    GetWindowText(Globals.hEdit, prompt, 2048);
-    MessageBoxW(Globals.hMainWnd, prompt, L"ArnavOS AI", MB_OK);
+    typedef LPCWSTR (*PFN_AIQUERY)(LPCWSTR);
+    WCHAR text[1536], prompt[1700];
+    GetWindowTextW(Globals.hEdit, text, _countof(text));
+    if (text[0] == L'\0')
+    {
+        MessageBoxW(Globals.hMainWnd, L"Type or open some text first, then click ArnavAI.", L"ArnavOS AI", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    _snwprintf(prompt, _countof(prompt) - 1, L"%s: %s", prefix, text);
+    prompt[_countof(prompt) - 1] = L'\0';
+
+    HMODULE hAi = LoadLibraryW(L"aiapi.dll");
+    if (hAi)
+    {
+        PFN_AIQUERY pfn = (PFN_AIQUERY)GetProcAddress(hAi, "AiQuery");
+        LPCWSTR ans = pfn ? pfn(prompt) : NULL;
+        MessageBoxW(Globals.hMainWnd, ans ? ans : L"No response from ArnavAI.", L"ArnavOS AI", MB_OK | MB_ICONINFORMATION);
+        FreeLibrary(hAi);
+    }
+    else
+    {
+        MessageBoxW(Globals.hMainWnd, L"Could not load aiapi.dll.", L"ArnavOS AI", MB_OK | MB_ICONERROR);
+    }
 }
 
 /***********************************************************************

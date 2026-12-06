@@ -336,7 +336,30 @@ class CTrayWindow :
     CComPtr<IUnknown> m_TrayNotifyInstance;
 
     DWORD    m_Position;
-    DWORD    m_FloatingMode; // Add this
+    DWORD    m_FloatingMode;
+    DWORD    m_DockWidth;
+    DWORD    m_DockHeight;
+    DWORD    m_DockRadius;
+    DWORD    m_DockMargin;
+    DWORD    m_DockTop;
+    DWORD    m_DockBgColor;
+    DWORD    m_DockTextColor;
+    DWORD    m_DockShowClock;
+    DWORD    m_DockShowSearch;
+    DWORD    m_DockPillGap;
+    DWORD    m_DockBorderColor;
+    DWORD    m_DockBorderWidth;
+    DWORD    m_DockOpacity;
+    DWORD    m_DockClock24h;
+    DWORD    m_DockClockSeconds;
+    DWORD    m_DockWin11Center;
+    DWORD    m_DockShowPins;
+    WCHAR    m_DockSearchText[64];
+    HBRUSH   m_hDockBrush;
+    HWND     m_hLeftClock;
+    HWND     m_hSearchBtn;
+    HWND     m_hPinBtns[4];
+    HFONT    m_hDockFont;
     HMONITOR m_Monitor;
     HMONITOR m_PreviousMonitor;
     DWORD    m_DraggingPosition;
@@ -382,7 +405,28 @@ public:
         m_TaskSwitch(NULL),
         m_TrayNotify(NULL),
         m_Position(0),
-        m_FloatingMode(1), // Default to floating pill dock mode
+        m_FloatingMode(1),
+        m_DockWidth(720),
+        m_DockHeight(52),
+        m_DockRadius(16),
+        m_DockMargin(12),
+        m_DockTop(0),
+        m_DockBgColor(0x00F9F5F1),
+        m_DockTextColor(0x001E293B),
+        m_DockShowClock(1),
+        m_DockShowSearch(1),
+        m_DockPillGap(12),
+        m_DockBorderColor(0x00B8A394),
+        m_DockBorderWidth(1),
+        m_DockOpacity(244),
+        m_DockClock24h(0),
+        m_DockClockSeconds(0),
+        m_DockWin11Center(1),
+        m_DockShowPins(1),
+        m_hDockBrush(NULL),
+        m_hLeftClock(NULL),
+        m_hSearchBtn(NULL),
+        m_hDockFont(NULL),
         m_Monitor(NULL),
         m_PreviousMonitor(NULL),
         m_DraggingPosition(0),
@@ -398,6 +442,8 @@ public:
         ZeroMemory(&m_TraySize, sizeof(m_TraySize));
         ZeroMemory(&m_AutoHideOffset, sizeof(m_AutoHideOffset));
         ZeroMemory(&m_MouseTrackingInfo, sizeof(m_MouseTrackingInfo));
+        ZeroMemory(m_hPinBtns, sizeof(m_hPinBtns));
+        wcscpy(m_DockSearchText, L"Search or ask ArnavAI...");
     }
 
     virtual ~CTrayWindow()
@@ -1230,14 +1276,14 @@ GetPrimaryRect:
     {
         if (m_FloatingMode)
         {
-            // Windows 12 Floating Pill Dock Mode: centered horizontally with 12px bottom margin
+            // Windows 12 3-Pill Floating Taskbar: spans bottom with 12px outer margins; gaps cut via CombineRgn in OnSize
             int screenWidth = GetSystemMetrics(SM_CXSCREEN);
             int screenHeight = GetSystemMetrics(SM_CYSCREEN);
-            int pillWidth = (screenWidth > 768) ? 720 : (screenWidth - 48);
-            int pillHeight = 52;
-            pRect->left = (screenWidth - pillWidth) / 2;
-            pRect->top = screenHeight - pillHeight - 12;
-            pRect->right = pRect->left + pillWidth;
+            int pillHeight = (m_FloatingMode == 2) ? 44 : (int)m_DockHeight;
+            int margin = (int)m_DockMargin;
+            pRect->left = margin;
+            pRect->right = screenWidth - margin;
+            pRect->top = m_DockTop ? margin : (screenHeight - pillHeight - margin);
             pRect->bottom = pRect->top + pillHeight;
             return;
         }
@@ -1795,13 +1841,91 @@ ChangePos:
             StartSize.cy = HIWORD(size) + (m_Theme ? GetSystemMetrics(SM_CYEDGE) : 0);
         }
 
+        int startX = 0;
+        int startY = 0;
+        if (m_FloatingMode && Horizontal)
+        {
+            int leftPillW = m_DockShowClock ? 136 : 0;
+            int gap = m_DockShowClock ? (int)m_DockPillGap : 0;
+            int midLeft = leftPillW + gap;
+            int searchW = (m_DockShowSearch && m_hSearchBtn) ? 190 : 0;
+            int pinsW = m_DockShowPins ? (4 * 56) : 0;
+            int clusterW = StartSize.cx + 8 + (searchW ? (searchW + 8) : 0) + pinsW;
+
+            startX = midLeft + 8;
+            if (m_DockWin11Center)
+            {
+                int centeredX = (rcClient.right - clusterW) / 2;
+                int maxAllowed = rcClient.right - 160 - (int)m_DockPillGap - clusterW - 24;
+                if (centeredX > startX && centeredX < maxAllowed)
+                    startX = centeredX;
+            }
+            startY = (rcClient.bottom - StartSize.cy) / 2;
+            if (startY < 0) startY = 0;
+
+            if (m_hLeftClock)
+            {
+                if (m_DockShowClock)
+                {
+                    ::SetWindowPos(m_hLeftClock, NULL, 6, 8, leftPillW - 12, rcClient.bottom - 14,
+                                   SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+                else
+                {
+                    ::ShowWindow(m_hLeftClock, SW_HIDE);
+                }
+            }
+            int nextX = startX + StartSize.cx + 8;
+            if (m_hSearchBtn)
+            {
+                if (m_DockShowSearch)
+                {
+                    int searchY = (rcClient.bottom - 30) / 2;
+                    if (searchY < 2) searchY = 2;
+                    ::SetWindowPos(m_hSearchBtn, NULL, nextX, searchY, searchW, 30,
+                                   SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    nextX += searchW + 8;
+                }
+                else
+                {
+                    ::ShowWindow(m_hSearchBtn, SW_HIDE);
+                }
+            }
+            for (int pi = 0; pi < 4; ++pi)
+            {
+                if (m_hPinBtns[pi])
+                {
+                    if (m_DockShowPins)
+                    {
+                        int pinY = (rcClient.bottom - 30) / 2;
+                        if (pinY < 2) pinY = 2;
+                        ::SetWindowPos(m_hPinBtns[pi], NULL, nextX + pi * 56, pinY, 52, 30,
+                                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    }
+                    else
+                    {
+                        ::ShowWindow(m_hPinBtns[pi], SW_HIDE);
+                    }
+                }
+            }
+        }
+        else
+        {
+            if (m_hLeftClock) ::ShowWindow(m_hLeftClock, SW_HIDE);
+            if (m_hSearchBtn) ::ShowWindow(m_hSearchBtn, SW_HIDE);
+            for (int pi = 0; pi < 4; ++pi)
+            {
+                if (m_hPinBtns[pi]) ::ShowWindow(m_hPinBtns[pi], SW_HIDE);
+            }
+        }
+
         if (m_StartButton.m_hWnd != NULL)
         {
             /* Resize and reposition the button */
             dwp = m_StartButton.DeferWindowPos(dwp,
                                                NULL,
-                                               0,
-                                               0,
+                                               startX,
+                                               startY,
                                                StartSize.cx,
                                                StartSize.cy,
                                                SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1861,8 +1985,11 @@ ChangePos:
 
             if (Horizontal)
             {
-                ptRebar.x = StartSize.cx + GetSystemMetrics(SM_CXSIZEFRAME);
-                szRebar.cx = ptTrayNotify.x - ptRebar.x;
+                int searchOffset = (m_FloatingMode && m_DockShowSearch && m_hSearchBtn) ? 198 : 0;
+                int pinsOffset = (m_FloatingMode && m_DockShowPins) ? (4 * 56) : 0;
+                ptRebar.x = startX + StartSize.cx + searchOffset + pinsOffset + GetSystemMetrics(SM_CXSIZEFRAME);
+                int rightLimit = (m_FloatingMode) ? (ptTrayNotify.x - (int)m_DockPillGap - 4) : ptTrayNotify.x;
+                szRebar.cx = (rightLimit > ptRebar.x) ? (rightLimit - ptRebar.x) : 0;
                 szRebar.cy = rcClient.bottom;
             }
             else
@@ -2373,6 +2500,123 @@ ChangePos:
      *    ##### message handling #####
      */
 
+    VOID LoadArnavDockSettings()
+    {
+        HKEY hKeyShell = NULL;
+        m_FloatingMode = 1;
+        m_DockWidth = 720;
+        m_DockHeight = 52;
+        m_DockRadius = 16;
+        m_DockMargin = 12;
+        m_DockTop = 0;
+        m_DockBgColor = RGB(241, 245, 249);
+        m_DockTextColor = RGB(15, 23, 42);
+        m_DockShowClock = 1;
+        m_DockShowSearch = 1;
+        m_DockPillGap = 12;
+        m_DockBorderColor = RGB(148, 163, 184);
+        m_DockBorderWidth = 1;
+        m_DockOpacity = 244;
+        m_DockClock24h = 0;
+        m_DockClockSeconds = 0;
+        m_DockWin11Center = 1;
+        m_DockShowPins = 1;
+        wcscpy(m_DockSearchText, L"Search or ask ArnavAI...");
+
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\ArnavOS\\Shell", 0, KEY_READ, &hKeyShell) == ERROR_SUCCESS)
+        {
+            DWORD val = 0, cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"FloatingDockMode", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_FloatingMode = (val <= 2) ? val : 1;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockWidth", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val >= 320 && val <= 1600)
+                m_DockWidth = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockHeight", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val >= 36 && val <= 96)
+                m_DockHeight = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockRadius", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val <= 48)
+                m_DockRadius = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockMargin", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val <= 64)
+                m_DockMargin = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockPosition", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockTop = val ? 1 : 0;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockBgColor", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockBgColor = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockTextColor", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockTextColor = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockShowClock", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockShowClock = val ? 1 : 0;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockShowSearch", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockShowSearch = val ? 1 : 0;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockPillGap", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val >= 4 && val <= 36)
+                m_DockPillGap = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockBorderColor", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockBorderColor = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockBorderWidth", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val <= 4)
+                m_DockBorderWidth = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockOpacity", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS && val >= 140 && val <= 255)
+                m_DockOpacity = val;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockClock24h", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockClock24h = val ? 1 : 0;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockClockSeconds", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockClockSeconds = val ? 1 : 0;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockWin11Center", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockWin11Center = val ? 1 : 0;
+            cbSize = sizeof(val);
+            if (RegQueryValueExW(hKeyShell, L"DockShowPins", NULL, NULL, (LPBYTE)&val, &cbSize) == ERROR_SUCCESS)
+                m_DockShowPins = val ? 1 : 0;
+            {
+                WCHAR szPrompt[64] = {0};
+                DWORD cbStr = sizeof(szPrompt);
+                if (RegQueryValueExW(hKeyShell, L"DockSearchText", NULL, NULL, (LPBYTE)szPrompt, &cbStr) == ERROR_SUCCESS && szPrompt[0])
+                {
+                    szPrompt[63] = L'\0';
+                    wcscpy(m_DockSearchText, szPrompt);
+                }
+            }
+            RegCloseKey(hKeyShell);
+        }
+        if (m_hDockBrush) DeleteObject(m_hDockBrush);
+        m_hDockBrush = CreateSolidBrush(m_DockBgColor);
+        if (m_hSearchBtn)
+            ::SetWindowTextW(m_hSearchBtn, m_DockSearchText);
+        ApplyArnavDockOpacity();
+    }
+
+    VOID ApplyArnavDockOpacity()
+    {
+        if (!m_hWnd) return;
+        typedef BOOL (WINAPI *PFN_SLWA)(HWND, COLORREF, BYTE, DWORD);
+        LONG_PTR ex = ::GetWindowLongPtrW(m_hWnd, GWL_EXSTYLE);
+        if (m_FloatingMode && m_DockOpacity < 255)
+        {
+            if (!(ex & 0x00080000L))
+                ::SetWindowLongPtrW(m_hWnd, GWL_EXSTYLE, ex | 0x00080000L);
+            HMODULE hUser = GetModuleHandleW(L"user32.dll");
+            PFN_SLWA pfnSlwa = hUser ? (PFN_SLWA)GetProcAddress(hUser, "SetLayeredWindowAttributes") : NULL;
+            if (pfnSlwa)
+                pfnSlwa(m_hWnd, 0, (BYTE)m_DockOpacity, 0x00000002L);
+        }
+        else if (ex & 0x00080000L)
+        {
+            ::SetWindowLongPtrW(m_hWnd, GWL_EXSTYLE, ex & ~0x00080000L);
+        }
+    }
+
     LRESULT OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         HRESULT hRet;
@@ -2386,18 +2630,36 @@ ChangePos:
 
         /* Load the saved tray window settings */
         RegLoadSettings();
+        LoadArnavDockSettings();
 
-        /* Read ArnavOS FloatingDockMode setting (defaults to 1 = Floating Pill Dock) */
+        /* Create Left Clock Pill & Center Search Pill for Windows 12 Floating Taskbar */
+        m_hDockFont = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Tahoma");
+        m_hLeftClock = ::CreateWindowW(L"STATIC", L"", WS_CHILD | SS_CENTER | SS_NOTIFY,
+                                       6, 8, 124, 36, m_hWnd, (HMENU)(INT_PTR)9002, hExplorerInstance, NULL);
+        m_hSearchBtn = ::CreateWindowW(L"BUTTON", m_DockSearchText,
+                                       WS_CHILD | BS_PUSHBUTTON,
+                                       160, 11, 190, 30, m_hWnd, (HMENU)(INT_PTR)9001, hExplorerInstance, NULL);
         {
-            HKEY hKeyShell = NULL;
-            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\ArnavOS\\Shell", 0, KEY_READ, &hKeyShell) == ERROR_SUCCESS)
+            LPCWSTR pinLabels[4] = { L"Files", L"AI", L"Term", L"Prefs" };
+            for (int pi = 0; pi < 4; ++pi)
             {
-                DWORD dwMode = 1, cbSize = sizeof(dwMode);
-                if (RegQueryValueExW(hKeyShell, L"FloatingDockMode", NULL, NULL, (LPBYTE)&dwMode, &cbSize) == ERROR_SUCCESS)
-                    m_FloatingMode = dwMode ? 1 : 0;
-                RegCloseKey(hKeyShell);
+                m_hPinBtns[pi] = ::CreateWindowW(L"BUTTON", pinLabels[pi], WS_CHILD | BS_PUSHBUTTON,
+                                                 360 + pi * 56, 11, 52, 30,
+                                                 m_hWnd, (HMENU)(INT_PTR)(9003 + pi), hExplorerInstance, NULL);
+                if (m_hDockFont && m_hPinBtns[pi])
+                    ::SendMessageW(m_hPinBtns[pi], WM_SETFONT, (WPARAM)m_hDockFont, TRUE);
             }
         }
+        if (m_hDockFont)
+        {
+            if (m_hLeftClock) ::SendMessageW(m_hLeftClock, WM_SETFONT, (WPARAM)m_hDockFont, TRUE);
+            if (m_hSearchBtn) ::SendMessageW(m_hSearchBtn, WM_SETFONT, (WPARAM)m_hDockFont, TRUE);
+        }
+        ApplyArnavDockOpacity();
+        UpdateArnavLeftClock();
+        SetTimer(99, 1000, NULL);
 
         /* Create and initialize the start menu */
         HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
@@ -2602,12 +2864,60 @@ ChangePos:
 #endif
         }
 
+        if (lParam && lstrcmpiW((LPCWSTR)lParam, L"ArnavOSShell") == 0)
+        {
+            LoadArnavDockSettings();
+            UpdateArnavLeftClock();
+            CheckTrayWndPosition();
+            ResizeWorkArea();
+            AlignControls(NULL);
+            InvalidateRect(NULL, TRUE);
+        }
+
         return 0;
     }
 
     LRESULT OnEraseBackground(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         HDC hdc = (HDC) wParam;
+
+        if (m_FloatingMode && m_hDockBrush)
+        {
+            RECT rc;
+            GetClientRect(&rc);
+            FillRect(hdc, &rc, m_hDockBrush);
+            if (m_DockBorderWidth > 0)
+            {
+                int w = rc.right;
+                int h = rc.bottom;
+                int radius = (m_FloatingMode == 2) ? 22 : (int)m_DockRadius;
+                int leftPillW = m_DockShowClock ? 136 : 0;
+                int rightPillW = 160;
+                int gap = m_DockShowClock ? (int)m_DockPillGap : 0;
+                HPEN hPen = CreatePen(PS_SOLID, (int)m_DockBorderWidth, m_DockBorderColor);
+                HPEN hOldPen = (HPEN)SelectObject(hdc, hPen);
+                HBRUSH hOldBrush = (HBRUSH)SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                if (m_DockShowClock && w > leftPillW + rightPillW + gap * 2 + 120)
+                {
+                    RoundRect(hdc, 0, 0, leftPillW - 1, h - 1, radius, radius);
+                    RoundRect(hdc, leftPillW + gap, 0, w - rightPillW - gap - 1, h - 1, radius, radius);
+                    RoundRect(hdc, w - rightPillW, 0, w - 1, h - 1, radius, radius);
+                }
+                else if (!m_DockShowClock && w > rightPillW + 140)
+                {
+                    RoundRect(hdc, 0, 0, w - rightPillW - (int)m_DockPillGap - 1, h - 1, radius, radius);
+                    RoundRect(hdc, w - rightPillW, 0, w - 1, h - 1, radius, radius);
+                }
+                else
+                {
+                    RoundRect(hdc, 0, 0, w - 1, h - 1, radius, radius);
+                }
+                SelectObject(hdc, hOldBrush);
+                SelectObject(hdc, hOldPen);
+                DeleteObject(hPen);
+            }
+            return TRUE;
+        }
 
         if (!m_Theme)
         {
@@ -2618,6 +2928,19 @@ ChangePos:
         return EraseBackgroundWithTheme(hdc);
     }
 
+    LRESULT OnCtlColorStatic(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        if (m_FloatingMode && (HWND)lParam == m_hLeftClock && m_hDockBrush)
+        {
+            HDC hdc = (HDC)wParam;
+            SetTextColor(hdc, m_DockTextColor);
+            SetBkMode(hdc, TRANSPARENT);
+            return (LRESULT)m_hDockBrush;
+        }
+        bHandled = FALSE;
+        return 0;
+    }
+
     LRESULT OnDisplayChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         /* Refresh workareas */
@@ -2625,18 +2948,7 @@ ChangePos:
 
         /* Load the saved tray window settings */
         RegLoadSettings();
-
-        /* Read ArnavOS FloatingDockMode setting (defaults to 1 = Floating Pill Dock) */
-        {
-            HKEY hKeyShell = NULL;
-            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\ArnavOS\\Shell", 0, KEY_READ, &hKeyShell) == ERROR_SUCCESS)
-            {
-                DWORD dwMode = 1, cbSize = sizeof(dwMode);
-                if (RegQueryValueExW(hKeyShell, L"FloatingDockMode", NULL, NULL, (LPBYTE)&dwMode, &cbSize) == ERROR_SUCCESS)
-                    m_FloatingMode = dwMode ? 1 : 0;
-                RegCloseKey(hKeyShell);
-            }
-        }
+        LoadArnavDockSettings();
 
         /* Move the tray window to the right position and resize it if necessary */
         CheckTrayWndPosition();
@@ -2820,13 +3132,65 @@ ChangePos:
 
         if (m_FloatingMode)
         {
-            HRGN hRgn = CreateRoundRectRgn(0, 0, rcClient.right + 1, rcClient.bottom + 1, 16, 16);
-            if (hRgn)
-                SetWindowRgn(m_hWnd, hRgn, TRUE);
+            int radius = (m_FloatingMode == 2) ? 22 : (int)m_DockRadius;
+            int w = rcClient.right;
+            int h = rcClient.bottom;
+            int leftPillW = m_DockShowClock ? 136 : 0;
+            int rightPillW = 160;
+            int gap = m_DockShowClock ? (int)m_DockPillGap : 0;
+
+            if (m_DockShowClock && w > leftPillW + rightPillW + gap * 2 + 120)
+            {
+                HRGN rLeft = CreateRoundRectRgn(0, 0, leftPillW, h + 1, radius, radius);
+                HRGN rMid  = CreateRoundRectRgn(leftPillW + gap, 0, w - rightPillW - gap, h + 1, radius, radius);
+                HRGN rRight = CreateRoundRectRgn(w - rightPillW, 0, w + 1, h + 1, radius, radius);
+                HRGN rAll = CreateRectRgn(0, 0, 0, 0);
+                if (rLeft && rMid && rRight && rAll)
+                {
+                    CombineRgn(rAll, rLeft, rMid, RGN_OR);
+                    CombineRgn(rAll, rAll, rRight, RGN_OR);
+                    ::SetWindowRgn(m_hWnd, rAll, TRUE);
+                    DeleteObject(rLeft);
+                    DeleteObject(rMid);
+                    DeleteObject(rRight);
+                }
+                else
+                {
+                    if (rLeft) DeleteObject(rLeft);
+                    if (rMid) DeleteObject(rMid);
+                    if (rRight) DeleteObject(rRight);
+                    if (rAll) DeleteObject(rAll);
+                }
+            }
+            else if (!m_DockShowClock && w > rightPillW + 140)
+            {
+                HRGN rMid = CreateRoundRectRgn(0, 0, w - rightPillW - (int)m_DockPillGap, h + 1, radius, radius);
+                HRGN rRight = CreateRoundRectRgn(w - rightPillW, 0, w + 1, h + 1, radius, radius);
+                HRGN rAll = CreateRectRgn(0, 0, 0, 0);
+                if (rMid && rRight && rAll)
+                {
+                    CombineRgn(rAll, rMid, rRight, RGN_OR);
+                    ::SetWindowRgn(m_hWnd, rAll, TRUE);
+                    DeleteObject(rMid);
+                    DeleteObject(rRight);
+                }
+                else
+                {
+                    if (rMid) DeleteObject(rMid);
+                    if (rRight) DeleteObject(rRight);
+                    if (rAll) DeleteObject(rAll);
+                }
+            }
+            else
+            {
+                HRGN hRgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
+                if (hRgn)
+                    ::SetWindowRgn(m_hWnd, hRgn, TRUE);
+            }
         }
         else
         {
-            SetWindowRgn(m_hWnd, NULL, TRUE);
+            ::SetWindowRgn(m_hWnd, NULL, TRUE);
         }
         return TRUE;
     }
@@ -3300,9 +3664,52 @@ HandleTrayContextMenu:
         g_MinimizedAll.RemoveAll();
     }
 
+    VOID UpdateArnavLeftClock()
+    {
+        if (!m_hLeftClock) return;
+        SYSTEMTIME st;
+        WCHAR buf[80];
+        GetLocalTime(&st);
+        if (m_DockClock24h)
+        {
+            if (m_DockClockSeconds)
+                wsprintfW(buf, L"%02u:%02u:%02u\r\n%04u-%02u-%02u", st.wHour, st.wMinute, st.wSecond, st.wYear, st.wMonth, st.wDay);
+            else
+                wsprintfW(buf, L"%02u:%02u\r\n%04u-%02u-%02u", st.wHour, st.wMinute, st.wYear, st.wMonth, st.wDay);
+        }
+        else
+        {
+            WORD hr = st.wHour % 12;
+            if (hr == 0) hr = 12;
+            LPCWSTR ampm = (st.wHour >= 12) ? L"PM" : L"AM";
+            if (m_DockClockSeconds)
+                wsprintfW(buf, L"%u:%02u:%02u %s\r\n%04u-%02u-%02u", hr, st.wMinute, st.wSecond, ampm, st.wYear, st.wMonth, st.wDay);
+            else
+                wsprintfW(buf, L"%u:%02u %s\r\n%04u-%02u-%02u", hr, st.wMinute, ampm, st.wYear, st.wMonth, st.wDay);
+        }
+        ::SetWindowTextW(m_hLeftClock, buf);
+    }
+
     LRESULT OnCommand(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         LRESULT Ret = FALSE;
+
+        if (LOWORD(wParam) == 9001)
+        {
+            ShellExecuteW(m_hWnd, L"open", L"arnavlauncher.exe", NULL, NULL, SW_SHOWNORMAL);
+            return 0;
+        }
+        if (LOWORD(wParam) == 9002)
+        {
+            ShellExecuteW(m_hWnd, L"open", L"arnavnotify.exe", NULL, NULL, SW_SHOWNORMAL);
+            return 0;
+        }
+        if (LOWORD(wParam) >= 9003 && LOWORD(wParam) <= 9006)
+        {
+            LPCWSTR pinExes[4] = { L"arnavfiles.exe", L"arnav_ai.exe", L"arnavterminal.exe", L"arnavsettings.exe" };
+            ShellExecuteW(m_hWnd, L"open", pinExes[LOWORD(wParam) - 9003], NULL, NULL, SW_SHOWNORMAL);
+            return 0;
+        }
 
         if ((HWND) lParam == m_StartButton.m_hWnd)
         {
@@ -3332,6 +3739,9 @@ HandleTrayContextMenu:
     {
         switch (wParam)
         {
+            case 99:
+                UpdateArnavLeftClock();
+                break;
             case TIMER_ID_MOUSETRACK:
                 ProcessMouseTracking();
                 break;
@@ -3563,6 +3973,7 @@ HandleTrayContextMenu:
         MESSAGE_HANDLER(WM_NCPAINT, OnNcPaint)
         MESSAGE_HANDLER(WM_NCACTIVATE, OnNcActivate)
         MESSAGE_HANDLER(WM_CTLCOLORBTN, OnCtlColorBtn)
+        MESSAGE_HANDLER(WM_CTLCOLORSTATIC, OnCtlColorStatic)
         MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnSysColorChange)
         MESSAGE_HANDLER(WM_MOVING, OnMoving)
         MESSAGE_HANDLER(WM_SIZING, OnSizing)

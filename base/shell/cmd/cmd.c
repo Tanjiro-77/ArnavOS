@@ -1756,6 +1756,59 @@ ReadLine(TCHAR *commandline, BOOL bMore)
         if (readline[0] == _T('\0'))
             return FALSE;
 
+        if (readline[0] == _T('?') && readline[1] == _T('!') && readline[2] == _T(' '))
+        {
+            typedef LPCWSTR (*PFN_AIQUERY)(LPCWSTR);
+            HMODULE hAi = LoadLibraryW(L"aiapi.dll");
+            if (hAi)
+            {
+                PFN_AIQUERY pfn = (PFN_AIQUERY)GetProcAddress(hAi, "AiQuery");
+                if (pfn)
+                {
+                    WCHAR aiPrompt[512];
+                    LPCWSTR ans;
+                    _snwprintf(aiPrompt, _countof(aiPrompt) - 1,
+                               L"Reply with ONLY a single valid Windows CMD command (no markdown, no explanation) to: %s",
+                               (LPCWSTR)(readline + 3));
+                    aiPrompt[_countof(aiPrompt) - 1] = L'\0';
+                    ans = pfn(aiPrompt);
+                    if (ans && ans[0])
+                    {
+                        WCHAR cmdBuf[CMDLINE_LENGTH];
+                        SIZE_T i = 0;
+                        TCHAR ch;
+                        while (ans[i] && ans[i] != L'\r' && ans[i] != L'\n' && i < _countof(cmdBuf) - 1)
+                        {
+                            cmdBuf[i] = ans[i];
+                            i++;
+                        }
+                        cmdBuf[i] = L'\0';
+                        ConOutPrintf(_T("\n[ArnavAI CMD] %s\nRun this command? [Y/N]: "), cmdBuf);
+                        ch = cgetchar();
+                        ConOutChar(_T('\n'));
+                        if (ch == _T('Y') || ch == _T('y'))
+                        {
+                            _tcsncpy(readline, cmdBuf, CMDLINE_LENGTH - 1);
+                            readline[CMDLINE_LENGTH - 1] = _T('\0');
+                            FreeLibrary(hAi);
+                            ip = readline;
+                            return SubstituteVars(ip, commandline, _T('%'));
+                        }
+                    }
+                    else
+                    {
+                        ConOutPrintf(_T("\n[ArnavAI] (No command generated)\n"));
+                    }
+                }
+                FreeLibrary(hAi);
+            }
+            else
+            {
+                ConOutPrintf(_T("\n[ArnavAI] aiapi.dll unavailable.\n"));
+            }
+            return FALSE;
+        }
+
         if (readline[0] == _T('?') && readline[1] == _T(' '))
         {
             typedef LPCWSTR (*PFN_AIQUERY)(LPCWSTR);

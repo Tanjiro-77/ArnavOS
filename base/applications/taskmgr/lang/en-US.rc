@@ -124,6 +124,7 @@ BEGIN
         MENUITEM "&End Process", ID_PROCESS_PAGE_ENDPROCESS
         MENUITEM "End Process &Tree", ID_PROCESS_PAGE_ENDPROCESSTREE
         MENUITEM "&Debug", ID_PROCESS_PAGE_DEBUG
+        MENUITEM "Explain with &ArnavAI", CMD_AI_QUERY
         MENUITEM SEPARATOR
         POPUP "Set &Priority"
         BEGIN

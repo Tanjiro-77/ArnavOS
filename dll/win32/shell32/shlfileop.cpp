@@ -27,7 +27,7 @@
 #include <dwmapi.h>
 #include <wingdi.h>
 
-WINE_DEFAULT_DEBUG_CHANNEL(shell)
+WINE_DEFAULT_DEBUG_CHANNEL(shell);
 
 /* Windows 11 DWM constants for Mica/Theme dark mode support */
 typedef enum {

@@ -7,6 +7,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <stdio.h>
 
 #define IDC_QA_DESKTOP    101
@@ -288,7 +289,7 @@ static void DeleteSelectedItem(HWND hwnd)
     }
 }
 
-static void CopySelectedItem(HWND hwnd)
+static void __attribute__((unused)) CopySelectedItem(HWND hwnd)
 {
     WCHAR src[MAX_PATH], item[MAX_PATH];
     BOOL isDir = FALSE;
@@ -326,7 +327,7 @@ static void CopySelectedItem(HWND hwnd)
         MessageBoxW(hwnd, L"Copy failed.", L"ArnavFiles", MB_OK | MB_ICONERROR);
 }
 
-static void MoveSelectedItem(HWND hwnd)
+static void __attribute__((unused)) MoveSelectedItem(HWND hwnd)
 {
     WCHAR src[MAX_PATH], item[MAX_PATH];
     BOOL isDir = FALSE;

@@ -59,8 +59,6 @@ enum OOB_STEP {
 static HWND g_hWnd = NULL;
 static HWND g_hSidebar = NULL;
 static HWND g_hContent = NULL;
-static HWND g_hTitle = NULL;
-static HWND g_hDesc = NULL;
 static HWND g_hBtnPrev = NULL;
 static HWND g_hBtnNext = NULL;
 static HWND g_hBtnSkip = NULL;
@@ -127,7 +125,6 @@ static void CreateStepAIOffline();
 static void CreateStepReady();
 static void NavigateToStep(int step);
 static void SaveAllSettings();
-static void ApplyThemeToSystem(BOOL dark);
 static void WriteAccentToRegistry(int accentIndex);
 static void WriteTaskbarModeToRegistry(int mode, BOOL win11Center);
 static void WriteProfileToRegistry();
@@ -1270,8 +1267,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             // Window size: 880x580
             int w = 880;
             int h = 580;
-            int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
-            int y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+            (void)(GetSystemMetrics(SM_CXSCREEN));
+            (void)(GetSystemMetrics(SM_CYSCREEN));
 
             // Sidebar (280px wide)
             WNDCLASSW wcSidebar = {0};
@@ -1308,10 +1305,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             // Color handled via WM_CTLCOLORSTATIC
 
             // Separator line
-            HWND sep = CreateWindowW(L"STATIC", L"",
-                                     WS_CHILD | WS_VISIBLE | SS_ETCHEDHORZ,
-                                     24, 120, 232, 2,
-                                     g_hSidebar, NULL, GetModuleHandleW(NULL), NULL);
+            CreateWindowW(L"STATIC", L"",
+                          WS_CHILD | WS_VISIBLE | SS_ETCHEDHORZ,
+                          24, 120, 232, 2,
+                          g_hSidebar, NULL, GetModuleHandleW(NULL), NULL);
 
             // Step buttons
             for (int i = 0; i < MAX_STEPS; i++)

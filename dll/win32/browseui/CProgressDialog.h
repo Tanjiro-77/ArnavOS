@@ -51,6 +51,38 @@ public:
     progressMark progressClock[30];
     DWORD dwStartTime;
 
+    /* ArnavOS modern progress dialog extensions */
+    WORD wFunc;
+    LPWSTR szFromPath;
+    LPWSTR szToPath;
+    LPWSTR szCurrentItem;
+    LPWSTR szSpeed;
+    LPWSTR szETA;
+    LPWSTR szPercent;
+    ULONGLONG ullLastCompleted;
+    DWORD dwLastTime;
+    ULONGLONG bytesPerSec;
+    struct SparklineSample {
+        ULONGLONG bytesPerSec;
+        DWORD timestamp;
+    } sparklineSamples[48];
+    int sparklineHead;
+    int sparklineCount;
+    ULONGLONG maxBytesPerSec;
+    BOOL isPaused;
+    HANDLE hPauseEvent;
+    int animationFrame;
+    int progressGlowOffset;
+    HTHEME hTheme;
+    HFONT hFontHero;
+    HFONT hFontLarge;
+    HFONT hFontNormal;
+    HFONT hFontSmall;
+    HBRUSH hBrushCard;
+    HBRUSH hBrushTrack;
+    HPEN hPenBorder;
+    HRGN hRegion;
+
     CProgressDialog();
     ~CProgressDialog();
 
@@ -69,6 +101,13 @@ public:
     // IOleWindow
     STDMETHOD(GetWindow)(HWND* phwnd) override;
     STDMETHOD(ContextSensitiveHelp)(BOOL fEnterMode) override;
+
+    // ArnavOS extensions
+    STDMETHOD(SetOperationType)(WORD wFunc);
+    STDMETHOD(SetFromToPath)(LPCWSTR pszFrom, LPCWSTR pszTo);
+    STDMETHOD(SetCurrentItem)(LPCWSTR pszItem);
+    STDMETHOD_(BOOL, IsPaused)();
+    STDMETHOD_(HANDLE, GetPauseEvent)();
 
 DECLARE_REGISTRY_RESOURCEID(IDR_PROGRESSDIALOG)
 DECLARE_NOT_AGGREGATABLE(CProgressDialog)

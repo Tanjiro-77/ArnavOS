@@ -20,6 +20,25 @@
 #include <dwmapi.h>
 #include <uxtheme.h>
 
+/* DWM constants - not available in all SDK versions */
+typedef enum _DWM_SYSTEMBACKDROP_TYPE {
+    DWMSBT_AUTO = 0,
+    DWMSBT_NONE = 1,
+    DWMSBT_MAINWINDOW = 2,
+    DWMSBT_TRANSIENTWINDOW = 3,
+    DWMSBT_TABBEDWINDOW = 4,
+    DWMSBT_MICA = 5,
+    DWMSBT_ACRYLIC = 6
+} DWM_SYSTEMBACKDROP_TYPE;
+
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE  32
+#endif
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE  33
+#endif
+
 #define COBJMACROS
 
 #define CANCEL_MSG_LINE 2
@@ -85,7 +104,7 @@ static ARNAVOS_COLORS g_ColorsDark = {
     RGB(0x2D, 0x3A, 0x50),   // borderSubtle - slate-800
     RGB(0x38, 0xBD, 0xF8),   // sparklineFill
     RGB(0x06, 0xB6, 0xD4),   // sparklineGlow
-    RGB(0x1A, 0x1F, 0x2E, 0xE0), // pauseOverlay (with alpha)
+    RGBA(0x1A, 0x1F, 0x2E, 0xE0), // pauseOverlay (with alpha)
     RGB(0x2D, 0x3A, 0x50),   // buttonBg
     RGB(0x3A, 0x4A, 0x65),   // buttonBgHover
     RGB(0x3D, 0x4E, 0x6B),   // buttonBorder
@@ -105,7 +124,7 @@ static ARNAVOS_COLORS g_ColorsLight = {
     RGB(0xE2, 0xE8, 0xF0),   // borderSubtle - slate-200
     RGB(0x06, 0xB6, 0xD4),   // sparklineFill
     RGB(0x08, 0x91, 0xB2),   // sparklineGlow
-    RGB(0xFF, 0xFF, 0xFF, 0xE0), // pauseOverlay
+    RGBA(0xFF, 0xFF, 0xFF, 0xE0), // pauseOverlay
     RGB(0xF1, 0xF5, 0xF9),   // buttonBg
     RGB(0xE2, 0xE8, 0xF0),   // buttonBgHover
     RGB(0xC4, 0xD6, 0xE8),   // buttonBorder
@@ -125,7 +144,7 @@ static ARNAVOS_COLORS g_ColorsDelete = {
     RGB(0x3D, 0x2D, 0x1A),   // borderSubtle
     RGB(0xF5, 0x9E, 0x0B),   // sparklineFill - amber
     RGB(0xF9, 0x73, 0x16),   // sparklineGlow - orange
-    RGB(0x1A, 0x1F, 0x2E, 0xE0), // pauseOverlay
+    RGBA(0x1A, 0x1F, 0x2E, 0xE0), // pauseOverlay
     RGB(0x2D, 0x3A, 0x50),   // buttonBg
     RGB(0x3A, 0x4A, 0x65),   // buttonBgHover
     RGB(0x3D, 0x4E, 0x6B),   // buttonBorder
@@ -457,7 +476,7 @@ static void CalculateSpeedAndETA(CProgressDialog *This)
     }
 }
 
-static void InvalidateCardArea(HWND hwnd, CProgressDialog *This)
+static void __attribute__((unused)) InvalidateCardArea(HWND hwnd, CProgressDialog *This)
 {
     if (hwnd)
         InvalidateRect(hwnd, NULL, FALSE);
@@ -615,7 +634,6 @@ static void DrawProgressPill(HWND hwnd, HDC hdc, CProgressDialog *This, RECT *re
                 int glowWidth = min(60, fillWidth);
                 if (glowWidth > 10)
                 {
-                    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 180, AC_SRC_ALPHA };
                     /* Draw glow as semi-transparent overlay */
                     HBRUSH hGlowBrush = CreateSolidBrush(clr->progressGlow);
                     RECT glowRect = { trackLeft + fillWidth - glowWidth, trackTop, trackLeft + fillWidth, trackTop + trackHeight };
@@ -637,7 +655,6 @@ static void DrawProgressPill(HWND hwnd, HDC hdc, CProgressDialog *This, RECT *re
 
                 if (pulseWidth > 0 && pulseLeft + pulseWidth <= trackRight)
                 {
-                    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 120, AC_SRC_ALPHA };
                     HBRUSH hGlowBrush = CreateSolidBrush(clr->progressGlow);
                     RECT glowRect = { pulseLeft, trackTop, pulseLeft + pulseWidth, trackTop + trackHeight };
                     FillRect(hdc, &glowRect, hGlowBrush);
@@ -681,7 +698,6 @@ static void DrawSparkline(HWND hwnd, HDC hdc, CProgressDialog *This, RECT *rect)
     RECT r = *rect;
     int width = r.right - r.left;
     int height = r.bottom - r.top;
-    int midY = r.top + height / 2;
 
     if (This->maxBytesPerSec == 0)
         return;
@@ -805,9 +821,8 @@ static void DrawCurrentItem(HWND hwnd, HDC hdc, CProgressDialog *This, RECT *rec
     SelectObject(hdc, oldFont);
 }
 
-static void DrawButtons(HWND hwnd, HDC hdc, CProgressDialog *This, RECT *rect)
+static void __attribute__((unused)) DrawButtons(HWND hwnd, HDC hdc, CProgressDialog *This, RECT *rect)
 {
-    const ARNAVOS_COLORS *clr = GetColors(This);
     RECT r = *rect;
 
     /* Buttons are drawn via owner-draw - this is handled in WM_DRAWITEM */
@@ -836,7 +851,7 @@ static INT_PTR CALLBACK dialog_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             ShowWindow(GetDlgItem(hwnd, IDC_TEXT_LINE), SW_HIDE);
             ShowWindow(GetDlgItem(hwnd, IDC_TEXT_LINE + 1), SW_HIDE);
             ShowWindow(GetDlgItem(hwnd, IDC_TEXT_LINE + 2), SW_HIDE);
-            ShowWindow(GetDlgItem(hwnd, IDC_ANIMATE), SW_HIDE);
+            ShowWindow(GetDlgItem(hwnd, IDC_ANIMATION), SW_HIDE);
 
             if (This->dwFlags & PROGDLG_NOCANCEL)
                 ShowWindow(GetDlgItem(hwnd, IDCANCEL), SW_HIDE);
@@ -965,7 +980,7 @@ static INT_PTR CALLBACK dialog_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             RECT rFromTo = { 20, 155, width - 20, 175 };
             RECT rCurrent = { 20, 175, width - 20, 200 };
             RECT rDetails = { 20, 200, width - 20, 240 };
-            RECT rButtons = { 0, height - 60, width, height };
+            RECT rButtons __attribute__((unused)) = { 0, height - 60, width, height };
 
             /* Draw hero header */
             DrawHeroHeader(hwnd, hMemDC, This, &rHero);
@@ -999,14 +1014,14 @@ static INT_PTR CALLBACK dialog_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             /* Draw pause overlay if paused */
             if (This->isPaused)
             {
-                HBRUSH hPauseBrush = CreateSolidBrush(RGB(0x1A, 0x1F, 0x2E));  // Semi-transparent dark
+                const ARNAVOS_COLORS *clr = GetColors(This);
+                HBRUSH hPauseBrush = CreateSolidBrush(clr->pauseOverlay);
                 RECT pauseRect = { 0, 80, width, height - 60 };
                 FillRect(hMemDC, &pauseRect, hPauseBrush);
                 DeleteObject(hPauseBrush);
 
                 /* "PAUSED" text */
                 HFONT oldFont = (HFONT)SelectObject(hMemDC, This->hFontHero);
-                const ARNAVOS_COLORS *clr = GetColors(This);
                 SetBkMode(hMemDC, TRANSPARENT);
                 SetTextColor(hMemDC, clr->fgMuted);
 
@@ -1033,7 +1048,6 @@ static INT_PTR CALLBACK dialog_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (dis->CtlType == ODT_BUTTON && (dis->CtlID == IDYES || dis->CtlID == IDCANCEL))
             {
                 const ARNAVOS_COLORS *clr = GetColors(This);
-                BOOL isPauseBtn = (dis->CtlID == IDYES);
                 BOOL hovered = (dis->itemState & ODS_HOTLIGHT) || (dis->itemState & ODS_SELECTED);
                 BOOL disabled = (dis->itemState & ODS_DISABLED);
 

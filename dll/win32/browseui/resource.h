@@ -136,6 +136,8 @@
 
 #define IDS_CANCELLING           16
 #define IDS_REMAINING            17
+#define IDS_PAUSE                18
+#define IDS_RESUME               19
 #define IDC_ANIMATION            100
 #define IDC_PROGRESS_BAR         102
 #define IDC_TEXT_LINE            103

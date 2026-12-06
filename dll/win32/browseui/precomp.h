@@ -33,6 +33,7 @@
 #include <undocshell.h>
 #include <shellutils.h>
 #include <browseui_undoc.h>
+#include <uxtheme.h>
 #include <wine/debug.h>
 
 #include "resource.h"
